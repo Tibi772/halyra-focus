@@ -22,9 +22,12 @@ test('with nothing configured the config is the unsigned one, unchanged', () => 
   // wrong is silent: it falls back to defaults and builds the wrong thing.
   const fs2 = require('fs');
   assert.ok(fs2.existsSync(path.join(__dirname, '..', 'electron-builder.js')), 'the config must be named electron-builder.js');
+  // Passing it with --config instead is not an option: that silently stopped
+  // the Windows build from doing anything, so the file name is the mechanism
+  // and nothing may override it.
   const scripts = require('../package.json').scripts;
   for (const name of ['dist:mac', 'dist:win']) {
-    assert.match(scripts[name], /--config electron-builder\.js/, `${name} must name the config outright`);
+    assert.ok(!/--config|[^a-z]-c\b/.test(scripts[name]), `${name} must let electron-builder find the config by name`);
   }
   delete require.cache[require.resolve('../electron-builder.js')];
   assert.deepEqual(require('../electron-builder.js'), base);
