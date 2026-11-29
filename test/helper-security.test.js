@@ -30,9 +30,17 @@ test('Windows: the folder is locked down before the SYSTEM script is put in it',
   // keeps the right to re-grant itself write access however the permissions
   // are set afterwards. So a pre-existing folder we do not own is not one to
   // install into.
-  assert.match(ps, /Test-AdminOwned/);
-  assert.match(ps, /Remove-Item -LiteralPath \$Dir -Recurse -Force/);
-  assert.match(ps, /if \(-not \(Test-AdminOwned \$Dir\)\) \{ exit 1231 \}/);
+  // Uncertainty about an existing folder costs nothing to resolve - remove and
+  // rebuild - so the "before" check treats anything it cannot vouch for as
+  // hostile. Afterwards, with a folder we just created, only a definite answer
+  // is worth refusing over.
+  assert.match(ps, /\(Get-OwnerTrust \$Dir\) -ne 1\) \{\n\s*Remove-Item -LiteralPath \$Dir -Recurse -Force/);
+  assert.match(ps, /if \(\(Get-OwnerTrust \$Dir\) -lt 0\) \{/);
+  assert.match(ps, /exit 1231/);
+  // Get-LocalGroupMember throws the whole call away over one unresolvable
+  // member SID, which would make a normal folder look hostile.
+  assert.ok(!/Get-LocalGroupMember\s+-/.test(ps), 'admin membership is read through ADSI');
+  assert.match(ps, /WinNT:\/\/\.\/Administrators,group/);
   assert.match(ps, /\/setowner \$Admins/);
   assert.ok(!/Copy-Item[^\n]*helper\.ps1/.test(ps), 'the script is written from verified bytes, not copied');
 });
@@ -83,11 +91,13 @@ test('Windows: the helper stops instead of running from a folder others can writ
   // The owner of a file can always rewrite its permissions, so the owner is
   // checked as well as the permission list.
   assert.match(ps, /GetOwner\(\[Security\.Principal\.SecurityIdentifier\]\)/);
-  assert.match(ps, /-not \(Test-Trusted \$owner\.Value\)/);
+  assert.match(ps, /\(Test-Trusted \$owner\.Value\) -lt 0/, 'only a definite non-admin owner stops the helper');
+  assert.match(ps, /\(Test-Trusted \$sid\.Value\) -eq 1/, 'but a write grant needs a definite yes');
   assert.ok(!/S-1-5-11|S-1-5-32-545/.test(/\$Trusted = @\(([^)]*)\)/.exec(ps)[1]), 'Users and Authenticated Users are not trusted');
   // Accounts that are already administrators are trusted too, which only
   // avoids false alarms: they can change any of this regardless.
-  assert.match(ps, /Get-LocalGroupMember -Group 'Administrators'/);
+  assert.match(ps, /WinNT:\/\/\.\/Administrators,group/);
+  assert.ok(!/Get-LocalGroupMember\s+-/.test(ps), 'one unresolvable member SID must not decide this');
   assert.match(ps, /return 'unreadable'/, 'an unreadable permission list counts as unsafe');
 });
 

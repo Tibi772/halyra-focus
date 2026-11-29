@@ -213,22 +213,40 @@ $Trusted = @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-544', 'S-1-5-80-95600
 # A machine's policy can leave the creating account as the owner rather than
 # the group, and some installers grant a named admin write access. An account
 # that is already an administrator can do all of this anyway, so counting it as
-# trusted removes false alarms without giving anything away. Looked up once.
+# trusted removes false alarms without giving anything away.
+#
+# Read through ADSI rather than Get-LocalGroupMember: that cmdlet throws the
+# whole call away if a single member SID will not resolve, which happens often
+# enough on real machines, and here that would mean deciding a perfectly normal
+# folder is hostile. $null means the list could not be built at all - told
+# apart from an empty list, because "I do not know" and "nobody" lead to
+# different decisions below.
 $script:AdminSids = $null
+$script:AdminsKnown = $false
 function Get-AdminSids {
-  if ($null -ne $script:AdminSids) { return $script:AdminSids }
-  $out = New-Object System.Collections.Generic.List[string]
+  if ($script:AdminsKnown) { return $script:AdminSids }
+  $script:AdminsKnown = $true
   try {
-    foreach ($m in @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop)) {
-      if ($m.SID) { $out.Add($m.SID.Value) }
+    $group = [ADSI]"WinNT://./Administrators,group"
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @($group.Invoke('Members'))) {
+      try { $out.Add((New-Object Security.Principal.SecurityIdentifier(([ADSI]$m).InvokeGet('objectSID'), 0)).Value) } catch { }
     }
+    if ($out.Count -gt 0) { $script:AdminSids = $out }
   } catch { }
-  $script:AdminSids = $out
-  return $out
+  return $script:AdminSids
 }
+
+# Three answers, not two: yes, no, and cannot tell. Only a definite no is worth
+# refusing to run over - refusing on "cannot tell" would turn blocking off on a
+# machine where nothing is wrong, and the installer rebuilds the folder from
+# scratch anyway, which is where the real protection is.
 function Test-Trusted([string]$sid) {
-  if ($Trusted -contains $sid) { return $true }
-  return ((Get-AdminSids) -contains $sid)
+  if ($Trusted -contains $sid) { return 1 }
+  $admins = Get-AdminSids
+  if ($null -eq $admins) { return 0 }
+  if ($admins -contains $sid) { return 1 }
+  return -1
 }
 $Dangerous = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteAttributes, WriteExtendedAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
 
@@ -240,12 +258,16 @@ function Test-Locked([string]$p) {
     $acl = Get-Acl -LiteralPath $p
     if (-not $acl) { return 'unreadable' }
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-    if (-not $owner -or -not (Test-Trusted $owner.Value)) { return "owner:$($owner)" }
+    if (-not $owner) { return 'owner:unknown' }
+    if ((Test-Trusted $owner.Value) -lt 0) { return "owner:$($owner.Value)" }
     foreach ($a in $acl.Access) {
       if ($a.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
       $sid = $a.IdentityReference
       if ($sid -isnot [Security.Principal.SecurityIdentifier]) { $sid = $sid.Translate([Security.Principal.SecurityIdentifier]) }
-      if (Test-Trusted $sid.Value) { continue }
+      # Here the other way round: a write grant is only allowed through for a
+      # principal we can positively vouch for. An account we cannot place has
+      # no business writing a script that runs as SYSTEM.
+      if ((Test-Trusted $sid.Value) -eq 1) { continue }
       if (($a.FileSystemRights -band $Dangerous) -ne 0) { return "acl:$($sid.Value)" }
     }
     return ''
@@ -493,29 +515,52 @@ Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
 # and whoever creates a folder owns it. An owner can always grant itself write
 # access back, no matter what the permissions say afterwards - so a folder we
 # did not create ourselves is not a folder to install a SYSTEM script into.
-function Test-AdminOwned([string]$p) {
+# Who owns a path: 1 = SYSTEM or an administrator, -1 = somebody else,
+# 0 = cannot tell. Read through ADSI because Get-LocalGroupMember throws the
+# whole call away over one member SID that will not resolve.
+function Get-OwnerTrust([string]$p) {
+  $o = $null
   try {
     $acl = Get-Acl -LiteralPath $p
-    if (-not $acl) { return $false }
-    $o = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-    if (-not $o) { return $false }
-    if ($o.Value -eq 'S-1-5-18' -or $o.Value -eq 'S-1-5-32-544') { return $true }
-    # Some machines leave the creating account as the owner instead of the
-    # group. An owner who is already an administrator is no weaker than the
-    # group; anybody else is exactly what this check is here to catch.
-    foreach ($m in @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop)) {
-      if ($m.SID -and $m.SID.Value -eq $o.Value) { return $true }
+    if ($acl) { $o = $acl.GetOwner([Security.Principal.SecurityIdentifier]) }
+  } catch { }
+  if (-not $o) { return 0 }
+  $script:LastOwner = $o.Value
+  if ($o.Value -eq 'S-1-5-18' -or $o.Value -eq 'S-1-5-32-544') { return 1 }
+  # This script is running elevated, so if it owns the folder, an
+  # administrator owns the folder.
+  try { if ($o.Value -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return 1 } } catch { }
+  try {
+    $group = [ADSI]"WinNT://./Administrators,group"
+    $found = $false
+    $any = $false
+    foreach ($m in @($group.Invoke('Members'))) {
+      try {
+        $sid = (New-Object Security.Principal.SecurityIdentifier(([ADSI]$m).InvokeGet('objectSID'), 0)).Value
+        $any = $true
+        if ($sid -eq $o.Value) { $found = $true }
+      } catch { }
     }
-    return $false
-  } catch { return $false }
+    if ($found) { return 1 }
+    if ($any) { return -1 }
+  } catch { }
+  return 0
 }
-if ((Test-Path -LiteralPath $Dir) -and -not (Test-AdminOwned $Dir)) {
+# Before: anything we cannot vouch for is removed and rebuilt. That is always
+# available and always safe, so uncertainty costs nothing here.
+if ((Test-Path -LiteralPath $Dir) -and (Get-OwnerTrust $Dir) -ne 1) {
   Remove-Item -LiteralPath $Dir -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 & $Icacls $Dir /setowner $Admins /t /c | Out-Null
 & $Icacls $Dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-if (-not (Test-AdminOwned $Dir)) { exit 1231 }
+# After: we have just created this folder ourselves, so only a definite "owned
+# by someone else" is worth stopping for - and if it ever happens, say whose
+# it is, because the exit code alone would send somebody hunting for a bug.
+if ((Get-OwnerTrust $Dir) -lt 0) {
+  Write-Output "helper folder is owned by $script:LastOwner"
+  exit 1231
+}
 
 # Only now, with the folder closed, does the SYSTEM script land inside it - and
 # it is written from bytes we hashed, not copied from a folder that could have

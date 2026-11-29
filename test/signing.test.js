@@ -112,3 +112,20 @@ test('checksums are written in the format sha256sum reads back', () => {
   assert.match(sums.render(list), /^[0-9a-f]{64} {2}HalyraFocus-Setup\.exe\n[0-9a-f]{64} {2}HalyraFocus-mac\.dmg\n$/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the workflow never defines a signing variable it has no value for', () => {
+  // electron-builder reads "CSC_LINK is defined" as "a certificate was
+  // supplied", so a secret that is not set must not reach the build as an
+  // empty string — it has to be absent. Which means the only place a secret
+  // may be used is inside a step that runs conditionally and writes it to
+  // GITHUB_ENV, never in a step's env: block.
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build.yml'), 'utf8');
+  const offenders = yml.split('\n')
+    .filter((l) => /\$\{\{\s*secrets\./.test(l))
+    .filter((l) => !/^\s*HAS_[A-Z_]+:/.test(l))        // the flags, which are meant to be empty
+    .filter((l) => !/^\s*(echo|printf)\s/.test(l));    // written into GITHUB_ENV by a conditional step
+  assert.deepEqual(offenders, [], 'a secret is being passed straight into a step');
+  for (const name of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_TEAM_ID', 'AZURE_CERT_PROFILE']) {
+    assert.ok(!new RegExp(`^\\s+${name}:`, 'm').test(yml), `${name} must not be declared as step env`);
+  }
+});
