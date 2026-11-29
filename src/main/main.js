@@ -510,7 +510,14 @@ function fullState() {
     coolDown: engine.coolDown(config, Date.now()),
     wallet: { balance: walletBalance(), earned: Math.round((stats.wallet || {}).earned || 0), spent: Math.round((stats.wallet || {}).spent || 0), ratio: config.settings.earnRatio || 3 },
     unlock: unlocker.status(),
-    helper: { ...hostsState, appsFailing, supported: platform.IS_MAC || platform.IS_WIN, outdated: Boolean(platform.helperOutdated && hostsState.installed && platform.helperOutdated()) },
+    helper: {
+      ...hostsState,
+      appsFailing,
+      supported: platform.IS_MAC || platform.IS_WIN,
+      outdated: Boolean(platform.helperOutdated && hostsState.installed && platform.helperOutdated()),
+      insecure: !helperSecurity(now).ok,
+      insecureWhy: helperSecurity(now).reason || null,
+    },
     browsers: guard ? guard.state() : null,
     stats: statsSummary(now),
     levels: levelState(now),
@@ -533,6 +540,24 @@ function push() {
 }
 
 // ------------------------------------------------------------------ blocking loop
+
+/**
+ * Whether the privileged helper is still safe to rely on, re-checked now and
+ * then rather than every tick. A "no" here is not a detail: the helper refuses
+ * to run when its own script could have been edited, so website blocking is
+ * off until it is reinstalled — and the app should say so rather than show a
+ * shield.
+ */
+let helperSec = { ok: true, installed: false };
+let helperSecAt = 0;
+function helperSecurity(now) {
+  if (!platform.helperSecurity) return helperSec;
+  if (!helperSecAt || now - helperSecAt > 30000) {
+    try { helperSec = platform.helperSecurity(); } catch (_) { /* keep the last answer */ }
+    helperSecAt = now;
+  }
+  return helperSec;
+}
 
 function sitesFor(ev) {
   return expandHosts(engine.enforced(ev).sites);

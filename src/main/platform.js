@@ -245,10 +245,28 @@ function appFromPath(p) {
 
 // ---------------------------------------------------------------- website blocking helper
 
+function winHelperDir() {
+  return helper.WIN.dir(process.env.ProgramData || 'C:\\ProgramData');
+}
+
+/**
+ * Where the app leaves the rule list for the helper.
+ *
+ * From helper 9 on, Windows keeps it in a `rules` sub-folder: that folder is
+ * the only part of the helper's directory the person using the app may write,
+ * which both lets the app replace the list atomically and stops anything being
+ * dropped next to a script SYSTEM runs. An older helper still reads the file
+ * one level up, so until it has been updated that is where the list has to go.
+ */
+let rulesCache = null;
 function rulesPath() {
   if (IS_MAC) return helper.MAC.rules;
-  if (IS_WIN) return path.join(helper.WIN.dir(process.env.ProgramData || 'C:\\ProgramData'), 'blocklist.txt');
-  return null;
+  if (!IS_WIN) return null;
+  if (rulesCache) return rulesCache;
+  const dir = winHelperDir();
+  const v = helperVersion();
+  rulesCache = v > 0 && v < 9 ? path.join(dir, 'blocklist.txt') : path.join(dir, 'rules', 'blocklist.txt');
+  return rulesCache;
 }
 
 function hostsPath() {
@@ -256,16 +274,54 @@ function hostsPath() {
   return '/etc/hosts';
 }
 
+function helperScriptPath() {
+  if (IS_MAC) return helper.MAC.helperScript;
+  if (IS_WIN) return path.join(winHelperDir(), 'helper.ps1');
+  return null;
+}
+
 function helperInstalled() {
   try {
     if (IS_MAC) {
-      if (!fs.existsSync(helper.MAC.plist) || !fs.existsSync(helper.MAC.helperScript)) return false;
+      if (!fs.existsSync(helper.MAC.plist) || !fs.existsSync(helperScriptPath())) return false;
     } else if (IS_WIN) {
-      if (!fs.existsSync(path.join(path.dirname(rulesPath()), 'helper.ps1'))) return false;
+      if (!fs.existsSync(helperScriptPath())) return false;
     } else return false;
     fs.accessSync(rulesPath(), fs.constants.W_OK);
     return true;
   } catch (_) { return false; }
+}
+
+/**
+ * Is the privileged helper actually safe to run?
+ *
+ * The helper runs as root/SYSTEM from a script on disk, so if that script — or
+ * the folder holding it — can be written by an ordinary account, anything on
+ * the machine can put its own code in front of the highest privilege the
+ * system has. The check is deliberately the blunt one: this process is not
+ * elevated, so if *it* can write there, so can anything else the person runs.
+ * The helper refuses to run in that state, so the honest thing for the app to
+ * do is say the protection is off and offer to put it back, not pretend.
+ */
+function helperSecurity() {
+  const script = helperScriptPath();
+  if (!script || !fs.existsSync(script)) return { ok: true, installed: false };
+  const dir = path.dirname(script);
+  for (const [p, what] of [[dir, 'folder'], [script, 'script']]) {
+    try {
+      fs.accessSync(p, fs.constants.W_OK);
+      return { ok: false, installed: true, reason: `writable:${what}`, path: p };
+    } catch (_) { /* not writable by us, which is the point */ }
+  }
+  // The helper writes down its own verdict each time it wakes up; it can see
+  // permissions we cannot (an entry for a group we are not in, say).
+  if (IS_WIN) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'));
+      if (raw && raw.secure === false) return { ok: false, installed: true, reason: `helper:${raw.reason || 'refused'}`, path: raw.path || dir };
+    } catch (_) { /* no verdict yet */ }
+  }
+  return { ok: true, installed: true };
 }
 
 /**
@@ -321,7 +377,7 @@ function rollbackRules() {
 /** Version of the installed helper (scripts carry a "halyra-helper-version: N" line; none = 1). */
 function helperVersion() {
   try {
-    const file = IS_MAC ? helper.MAC.helperScript : path.join(path.dirname(rulesPath()), 'helper.ps1');
+    const file = IS_MAC ? helper.MAC.helperScript : path.join(winHelperDir(), 'helper.ps1');
     const m = /halyra-helper-version: (\d+)/.exec(fs.readFileSync(file, 'utf8'));
     return m ? Number(m[1]) : 1;
   } catch (_) { return 0; }
@@ -373,6 +429,24 @@ function verifyHosts(expected) {
   }
 }
 
+function sha256(text) {
+  return require('crypto').createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex').toUpperCase();
+}
+
+// The installer stops rather than carrying on in a state it cannot make safe.
+// Those exits deserve their own words: "it failed" would send someone looking
+// for a bug in the app, when what happened is that something on the machine
+// had already claimed the folder the helper has to own.
+const WIN_INSTALL_ERRORS = {
+  1230: 'helperFolderHostile',
+  1231: 'helperFolderNotAdminOwned',
+  1232: 'helperScriptMismatch',
+  1233: 'helperInstallerMismatch',
+};
+function winInstallError(r) {
+  return WIN_INSTALL_ERRORS[r.code] || r.stderr.trim();
+}
+
 function stage(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${BRAND.short}-`));
   for (const [name, content] of Object.entries(files)) {
@@ -393,12 +467,19 @@ async function installHelper(prompt, { nonInteractive = false } = {}) {
     return { ok: r.code === 0 && helperInstalled(), cancelled: /-128|User canceled/i.test(r.stderr), error: r.stderr.trim() };
   }
   if (IS_WIN) {
-    const dir = stage({ 'helper.ps1': helper.winHelperPs1(), 'install.ps1': helper.winInstallPs1() });
-    const r = nonInteractive
-      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'install.ps1')], { timeout: 180000 })
-      : await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', helper.winElevateCommand(path.join(dir, 'install.ps1'))], { timeout: 180000 });
+    // The installer is staged as a file (it is too long for a command line) but
+    // its hash travels on the command line, where nothing on disk can change
+    // it, and the installer in turn carries the hash of the helper it installs.
+    // So what runs with administrator rights is what this build meant to run,
+    // even on a machine where someone else types the password.
+    const helperPs1 = helper.winHelperPs1();
+    const installPs1 = helper.winInstallPs1(sha256(helperPs1));
+    const dir = stage({ 'helper.ps1': helperPs1, 'install.ps1': installPs1 });
+    const cmd = helper.winVerifyingCommand(dir, 'install.ps1', sha256(installPs1), { elevate: !nonInteractive });
+    const r = await run('powershell.exe', cmd.args, { timeout: 180000 });
     fs.rmSync(dir, { recursive: true, force: true });
-    return { ok: r.code === 0 && helperInstalled(), cancelled: r.code === 1223, error: r.stderr.trim() };
+    rulesCache = null;
+    return { ok: r.code === 0 && helperInstalled(), cancelled: r.code === 1223, error: winInstallError(r) };
   }
   return { ok: false, error: 'unsupported' };
 }
@@ -413,11 +494,12 @@ async function uninstallHelper(prompt, { nonInteractive = false } = {}) {
     return { ok: r.code === 0, cancelled: /-128|User canceled/i.test(r.stderr) };
   }
   if (IS_WIN) {
-    const dir = stage({ 'uninstall.ps1': helper.winUninstallPs1() });
-    const r = nonInteractive
-      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'uninstall.ps1')], { timeout: 180000 })
-      : await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', helper.winElevateCommand(path.join(dir, 'uninstall.ps1'))], { timeout: 180000 });
+    const script = helper.winUninstallPs1();
+    const dir = stage({ 'uninstall.ps1': script });
+    const cmd = helper.winVerifyingCommand(dir, 'uninstall.ps1', sha256(script), { elevate: !nonInteractive });
+    const r = await run('powershell.exe', cmd.args, { timeout: 180000 });
     fs.rmSync(dir, { recursive: true, force: true });
+    rulesCache = null;
     return { ok: r.code === 0, cancelled: r.code === 1223 };
   }
   return { ok: false };
@@ -425,7 +507,7 @@ async function uninstallHelper(prompt, { nonInteractive = false } = {}) {
 
 module.exports = {
   IS_MAC, IS_WIN, findBlocked, activeWebPage, kill, listInstalledApps, appFromPath,
-  findNotAllowed, helperInstalled, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
+  findNotAllowed, helperInstalled, helperSecurity, helperScriptPath, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
   createBrowserGuard, startBlockServer, unfilterableBrowsers, openAutomationSettings, handlers,
   makeHider: (onHidden) => new hider.Hider(onHidden), appAction: hider.actionFor,
 };

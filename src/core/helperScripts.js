@@ -25,8 +25,20 @@ function macHelperSh() {
 # Runs as root via launchd. It only writes "0.0.0.0 <domain>" and ":: <domain>"
 # lines for strictly validated domain names, inside its own marked section.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
-RULES="\${HALYRA_RULES:-${MAC.rules}}"
-HOSTS="\${HALYRA_HOSTS:-${MAC.hosts}}"
+RULES='${MAC.rules}'
+HOSTS='${MAC.hosts}'
+# Running as root, the installed copy ignores the environment entirely: a user
+# process that could set HALYRA_HOSTS would otherwise pick where root writes.
+# Only a copy run from somewhere else (the test harness) honours the overrides.
+if [ "$0" = '${MAC.helperScript}' ]; then
+  for p in '${MAC.helperDir}' '${MAC.helperScript}'; do
+    [ "$(stat -f '%u' "$p" 2>/dev/null)" = "0" ] || exit 7
+    if [ -n "$(find "$p" -maxdepth 0 -perm +0022 2>/dev/null)" ]; then exit 7; fi
+  done
+else
+  RULES="\${HALYRA_RULES:-$RULES}"
+  HOSTS="\${HALYRA_HOSTS:-$HOSTS}"
+fi
 BEGIN='${BRAND.hostsMarkerBegin}'
 END='${BRAND.hostsMarkerEnd}'
 TMP=$(mktemp "\${TMPDIR:-/tmp}/${BRAND.short}.XXXXXX") || exit 1
@@ -67,7 +79,6 @@ fi
 exit 0
 `;
 }
-
 function macPlist() {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -91,23 +102,34 @@ function macPlist() {
 function macInstallSh() {
   return `#!/bin/sh
 set -e
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
 U="$1"
 SRC="$2"
 H='${MAC.helperDir}'
 R='${MAC.rulesDir}'
 P='${MAC.plist}'
-mkdir -p "$H"
-cp "$SRC/helper.sh" "$H/helper.sh"
-chown -R root:wheel "$H"
-chmod 755 "$H" "$H/helper.sh"
-mkdir -p "$R"
-[ -f "$R/blocklist.txt" ] || : > "$R/blocklist.txt"
-chown -R "$U" "$R"
-chmod 755 "$R"
-chmod 644 "$R/blocklist.txt"
-cp "$SRC/helper.plist" "$P"
-chown root:wheel "$P"
-chmod 644 "$P"
+# Everything below runs as root, so every destination is treated as something
+# that may already have been planted. Copying onto a symlink writes through it,
+# and /Users/Shared is writable by everyone - so a folder or file that is not
+# already the right kind of thing is removed rather than written to, and the
+# scripts are installed (which replaces the target) rather than copied into it.
+rm -rf "$H"
+install -d -o root -g wheel -m 755 "$H"
+install -o root -g wheel -m 755 "$SRC/helper.sh" "$H/helper.sh"
+if [ -L "$R" ] || { [ -e "$R" ] && [ ! -d "$R" ]; }; then rm -f "$R"; fi
+mkdir -p "$R" 2>/dev/null || true
+B="$R/blocklist.txt"
+# -h and install both refuse to write through a symlink: checking first and
+# acting second leaves a gap in which this folder could become a link to
+# somewhere else, and root following it would be the whole exploit. install
+# writes a temp file and renames, so an existing link is replaced, not used.
+if [ ! -f "$B" ] || [ -L "$B" ]; then install -o "$U" -m 644 /dev/null "$B"; fi
+chown -h "$U" "$R"
+chmod -h 755 "$R"
+chown -h "$U" "$B"
+chmod -h 644 "$B"
+rm -f "$P"
+install -o root -g wheel -m 644 "$SRC/helper.plist" "$P"
 launchctl bootout system/${BRAND.helperLabel} 2>/dev/null || true
 sleep 1
 launchctl bootstrap system "$P" 2>/dev/null || launchctl load -w "$P"
@@ -118,14 +140,23 @@ exit 0
 
 function macUninstallSh() {
   return `#!/bin/sh
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
 H='${MAC.helperDir}'
 R='${MAC.rulesDir}'
 P='${MAC.plist}'
 launchctl bootout system/${BRAND.helperLabel} 2>/dev/null || launchctl unload "$P" 2>/dev/null || true
 rm -f "$P"
-if [ -f "$H/helper.sh" ]; then
-  : > "$R/blocklist.txt" 2>/dev/null || true
+if [ -f "$H/helper.sh" ] && [ ! -L "$H/helper.sh" ]; then
+  B="$R/blocklist.txt"
+  if [ -f "$B" ] && [ ! -L "$B" ]; then : > "$B"; fi
   /bin/sh "$H/helper.sh" || true
+fi
+# A tampered folder makes the helper refuse to run, so the section comes out
+# here as well - this script is already root.
+if grep -qxF '${BRAND.hostsMarkerBegin}' '${MAC.hosts}' 2>/dev/null; then
+  T=$(mktemp "\${TMPDIR:-/tmp}/${BRAND.short}.XXXXXX") || exit 1
+  awk -v b='${BRAND.hostsMarkerBegin}' -v e='${BRAND.hostsMarkerEnd}' '$0==b{s=1;next} $0==e{s=0;next} !s{print}' '${MAC.hosts}' > "$T" && cat "$T" > '${MAC.hosts}'
+  rm -f "$T"
 fi
 rm -rf "$H" "$R"
 dscacheutil -flushcache 2>/dev/null
@@ -133,14 +164,13 @@ killall -HUP mDNSResponder 2>/dev/null
 exit 0
 `;
 }
-
 const WIN = {
   task: `${BRAND.short}Helper`,
   dir: (programData) => `${programData}\\${BRAND.short}`,
 };
 
 // Bumped whenever a helper script changes, so the app can ask for a one-time update.
-const HELPER_VERSION = { mac: 2, win: 8 };
+const HELPER_VERSION = { mac: 3, win: 9 };
 
 function winHelperPs1() {
   return `# ${BRAND.name} helper - runs as SYSTEM, mirrors blocklist.txt into the hosts file
@@ -148,11 +178,24 @@ function winHelperPs1() {
 # halyra-helper-version: ${HELPER_VERSION.win}
 # It only writes "0.0.0.0 <domain>" and ":: <domain>" lines for strictly validated
 # domain names, inside its own marked section, and only policy entries it owns.
+#
+# Because this runs as SYSTEM, it refuses to do anything at all unless its own
+# folder and its own file are owned by Administrators/SYSTEM and cannot be
+# written by anyone else: a script a standard user can edit is a free ride to
+# SYSTEM, so if that is ever true the right move is to stop, not to carry on.
 $ErrorActionPreference = 'SilentlyContinue'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Rules = Join-Path $Dir 'blocklist.txt'
+$Me = $MyInvocation.MyCommand.Path
+$RulesDir = Join-Path $Dir 'rules'
+$Rules = Join-Path $RulesDir 'blocklist.txt'
+$Legacy = Join-Path $Dir 'blocklist.txt'
 $Owned = Join-Path $Dir 'policy-owned.txt'
-$HostsFile = Join-Path $env:SystemRoot 'System32\\drivers\\etc\\hosts'
+$Status = Join-Path $Dir 'status.json'
+$Sys32 = Join-Path $env:SystemRoot 'System32'
+$env:PATH = "$Sys32;$(Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0');$env:SystemRoot"
+$IpConfig = Join-Path $Sys32 'ipconfig.exe'
+$GpUpdate = Join-Path $Sys32 'gpupdate.exe'
+$HostsFile = Join-Path $Sys32 'drivers\\etc\\hosts'
 $Begin = '${BRAND.hostsMarkerBegin}'
 $End = '${BRAND.hostsMarkerEnd}'
 $Re = '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
@@ -164,12 +207,72 @@ $script:Cleared = @{}
 $AlwaysAllow = @(${POLICY_ALWAYS_ALLOW.map((x) => `'${x}'`).join(', ')})
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
+# SYSTEM, Administrators, TrustedInstaller, and the two service groups Windows
+# itself puts on system folders. Everything else is "someone else".
+$Trusted = @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+# A machine's policy can leave the creating account as the owner rather than
+# the group, and some installers grant a named admin write access. An account
+# that is already an administrator can do all of this anyway, so counting it as
+# trusted removes false alarms without giving anything away. Looked up once.
+$script:AdminSids = $null
+function Get-AdminSids {
+  if ($null -ne $script:AdminSids) { return $script:AdminSids }
+  $out = New-Object System.Collections.Generic.List[string]
+  try {
+    foreach ($m in @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop)) {
+      if ($m.SID) { $out.Add($m.SID.Value) }
+    }
+  } catch { }
+  $script:AdminSids = $out
+  return $out
+}
+function Test-Trusted([string]$sid) {
+  if ($Trusted -contains $sid) { return $true }
+  return ((Get-AdminSids) -contains $sid)
+}
+$Dangerous = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteAttributes, WriteExtendedAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+
+# True only if \`$p\` is owned by a trusted principal and grants no write-ish
+# right to anyone else. The owner matters as much as the list: an owner always
+# keeps the right to rewrite the permissions, whatever the permissions say.
+function Test-Locked([string]$p) {
+  try {
+    $acl = Get-Acl -LiteralPath $p
+    if (-not $acl) { return 'unreadable' }
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if (-not $owner -or -not (Test-Trusted $owner.Value)) { return "owner:$($owner)" }
+    foreach ($a in $acl.Access) {
+      if ($a.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+      $sid = $a.IdentityReference
+      if ($sid -isnot [Security.Principal.SecurityIdentifier]) { $sid = $sid.Translate([Security.Principal.SecurityIdentifier]) }
+      if (Test-Trusted $sid.Value) { continue }
+      if (($a.FileSystemRights -band $Dangerous) -ne 0) { return "acl:$($sid.Value)" }
+    }
+    return ''
+  } catch { return 'unreadable' }
+}
+
+function Test-Secure {
+  foreach ($p in @($Dir, $Me)) {
+    $why = Test-Locked $p
+    if ($why -ne '') {
+      $o = [pscustomobject]@{ secure = $false; reason = $why; path = $p; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+      try { [IO.File]::WriteAllText($Status, ($o | ConvertTo-Json -Compress), $Utf8) } catch { }
+      return $false
+    }
+  }
+  try { [IO.File]::WriteAllText($Status, "{""secure"":true,""at"":$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())}", $Utf8) } catch { }
+  return $true
+}
+
 function Read-Rules {
   $r = @{ Domains = @(); Paths = @(); Allow = @(); Safe = $false }
-  if (-not (Test-Path -LiteralPath $Rules -PathType Leaf)) { return $r }
-  $item = Get-Item -LiteralPath $Rules
+  $src = $null
+  foreach ($c in @($Rules, $Legacy)) { if (Test-Path -LiteralPath $c -PathType Leaf) { $src = $c; break } }
+  if (-not $src) { return $r }
+  $item = Get-Item -LiteralPath $src
   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $r }
-  $lines = @(Get-Content -LiteralPath $Rules -TotalCount 20000)
+  $lines = @(Get-Content -LiteralPath $src -TotalCount 20000)
   foreach ($l in $lines) {
     if ($l -match '^# expires=(\\d+)$') {
       if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge [int64]$Matches[1]) { return $r }
@@ -204,7 +307,7 @@ function Sync-Hosts($domains, $safe) {
     for ($i = 0; $i -lt 8; $i++) {
       try { [IO.File]::WriteAllText($HostsFile, $new, $Utf8); break } catch { Start-Sleep -Milliseconds 500 }
     }
-    ipconfig /flushdns | Out-Null
+    & $IpConfig /flushdns | Out-Null
   }
 }
 
@@ -329,17 +432,11 @@ function Sync-Policy($r) {
   }
 }
 
-$script:GpReady = $false
+# gpupdate.exe is Windows' own signed tool and does what RefreshPolicyEx does.
+# Calling it beats compiling a C# shim at run time: as SYSTEM that would mean
+# writing a fresh assembly into a world-writable temp folder on every start.
 function Invoke-PolicyRefresh {
-  try {
-    if (-not $script:GpReady) {
-      Add-Type -Namespace HalyraFocus -Name Gp -MemberDefinition '[DllImport("userenv.dll", SetLastError = true)] public static extern bool RefreshPolicyEx(bool bMachine, uint dwOptions);'
-      $script:GpReady = $true
-    }
-    [void][HalyraFocus.Gp]::RefreshPolicyEx($true, 1)
-  } catch { }
-  # Browsers reload their policy when Group Policy has been processed.
-  try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\gpupdate.exe') -ArgumentList '/target:computer', '/force' -WindowStyle Hidden } catch { }
+  try { Start-Process -FilePath $GpUpdate -ArgumentList '/target:computer', '/force' -WindowStyle Hidden } catch { }
   foreach ($root in $PolicyRoots) {
     $rk = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($root)
     if ($rk) { $rk.SetValue('HalyraFocusSync', 1, [Microsoft.Win32.RegistryValueKind]::DWord); $rk.DeleteValue('HalyraFocusSync', $false); $rk.Close() }
@@ -352,6 +449,8 @@ function Sync-All {
   Sync-Policy $r
 }
 
+if (-not (Test-Secure)) { exit 7 }
+
 $script:Once = $args -contains '-Once'
 if ($script:Once) { Sync-All; exit 0 }
 
@@ -359,27 +458,84 @@ $last = $null
 $tick = 0
 while ($true) {
   $stamp = ''
-  if (Test-Path -LiteralPath $Rules) { $f = Get-Item -LiteralPath $Rules; $stamp = "$($f.LastWriteTimeUtc.Ticks)-$($f.Length)" }
-  if ($stamp -ne $last -or $tick -ge 30) { Sync-All; $last = $stamp; $tick = 0 }
+  foreach ($c in @($Rules, $Legacy)) {
+    if (Test-Path -LiteralPath $c) { $f = Get-Item -LiteralPath $c; $stamp = "$($f.LastWriteTimeUtc.Ticks)-$($f.Length)"; break }
+  }
+  if ($stamp -ne $last -or $tick -ge 30) {
+    # Re-checked here rather than only at start: permissions can be changed
+    # under a running process, and carrying on would mean trusting them.
+    if (-not (Test-Secure)) { exit 7 }
+    Sync-All; $last = $stamp; $tick = 0
+  }
   Start-Sleep -Seconds 2
   $tick += 2
 }
 `;
 }
-
-function winInstallPs1() {
+/**
+ * The elevated installer. `helperHash` is the SHA-256 of the helper script this
+ * build ships, so the installer can refuse bytes that are not the ones we meant
+ * to install.
+ */
+function winInstallPs1(helperHash) {
   return `$ErrorActionPreference = 'Stop'
-$Src = $PSScriptRoot
+if (-not $Src) { $Src = $PSScriptRoot }
 $Dir = Join-Path $env:ProgramData '${BRAND.short}'
+$RulesDir = Join-Path $Dir 'rules'
 $Task = '${WIN.task}'
+$Sys32 = Join-Path $env:SystemRoot 'System32'
+$Icacls = Join-Path $Sys32 'icacls.exe'
+$Admins = '*S-1-5-32-544'
+$HelperHash = '${String(helperHash).toUpperCase()}'
 Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
+
+# Windows lets any standard user create a folder directly under C:\\ProgramData,
+# and whoever creates a folder owns it. An owner can always grant itself write
+# access back, no matter what the permissions say afterwards - so a folder we
+# did not create ourselves is not a folder to install a SYSTEM script into.
+function Test-AdminOwned([string]$p) {
+  try {
+    $acl = Get-Acl -LiteralPath $p
+    if (-not $acl) { return $false }
+    $o = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if (-not $o) { return $false }
+    if ($o.Value -eq 'S-1-5-18' -or $o.Value -eq 'S-1-5-32-544') { return $true }
+    # Some machines leave the creating account as the owner instead of the
+    # group. An owner who is already an administrator is no weaker than the
+    # group; anybody else is exactly what this check is here to catch.
+    foreach ($m in @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop)) {
+      if ($m.SID -and $m.SID.Value -eq $o.Value) { return $true }
+    }
+    return $false
+  } catch { return $false }
+}
+if ((Test-Path -LiteralPath $Dir) -and -not (Test-AdminOwned $Dir)) {
+  Remove-Item -LiteralPath $Dir -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-Copy-Item -LiteralPath (Join-Path $Src 'helper.ps1') -Destination (Join-Path $Dir 'helper.ps1') -Force
-$Rules = Join-Path $Dir 'blocklist.txt'
+& $Icacls $Dir /setowner $Admins /t /c | Out-Null
+& $Icacls $Dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if (-not (Test-AdminOwned $Dir)) { exit 1231 }
+
+# Only now, with the folder closed, does the SYSTEM script land inside it - and
+# it is written from bytes we hashed, not copied from a folder that could have
+# been swapped between the password prompt and this line.
+$bytes = [IO.File]::ReadAllBytes((Join-Path $Src 'helper.ps1'))
+$sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+if ($sha -ne $HelperHash) { exit 1232 }
+[IO.File]::WriteAllBytes((Join-Path $Dir 'helper.ps1'), $bytes)
+
+# The rule list has to be writable by the person using the app, so it gets a
+# folder of its own: the app can replace it atomically there, and nobody can
+# drop a file next to a script that SYSTEM runs.
+New-Item -ItemType Directory -Force -Path $RulesDir | Out-Null
+& $Icacls $RulesDir /setowner $Admins /t /c | Out-Null
+& $Icacls $RulesDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+$Rules = Join-Path $RulesDir 'blocklist.txt'
 if (-not (Test-Path -LiteralPath $Rules)) { New-Item -ItemType File -Path $Rules | Out-Null }
-& icacls.exe $Dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-& icacls.exe $Rules /grant '*S-1-5-32-545:(M)' | Out-Null
-$Ps = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+Remove-Item -LiteralPath (Join-Path $Dir 'blocklist.txt') -Force -ErrorAction SilentlyContinue
+
+$Ps = Join-Path $Sys32 'WindowsPowerShell\\v1.0\\powershell.exe'
 $Action = New-ScheduledTaskAction -Execute $Ps -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $Dir 'helper.ps1') + '"')
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 $Principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
@@ -392,24 +548,72 @@ Start-ScheduledTask -TaskName $Task
 exit 0
 `;
 }
-
 function winUninstallPs1() {
   return `$ErrorActionPreference = 'SilentlyContinue'
 $Dir = Join-Path $env:ProgramData '${BRAND.short}'
 $Task = '${WIN.task}'
+$Sys32 = Join-Path $env:SystemRoot 'System32'
 Stop-ScheduledTask -TaskName $Task
 Unregister-ScheduledTask -TaskName $Task -Confirm:$false
-$Rules = Join-Path $Dir 'blocklist.txt'
-if (Test-Path -LiteralPath (Join-Path $Dir 'helper.ps1')) {
-  Set-Content -LiteralPath $Rules -Value ''
-  & (Join-Path $Dir 'helper.ps1') -Once
+$Helper = Join-Path $Dir 'helper.ps1'
+$ok = $false
+if (Test-Path -LiteralPath $Helper) {
+  foreach ($f in @((Join-Path $Dir 'rules\\blocklist.txt'), (Join-Path $Dir 'blocklist.txt'))) {
+    if (Test-Path -LiteralPath $f) { Set-Content -LiteralPath $f -Value '' }
+  }
+  & $Helper -Once
+  $ok = ($LASTEXITCODE -eq 0)
+}
+# If the helper would not run (a tampered folder makes it refuse), the section
+# still has to come out of the hosts file - we are already running as admin.
+if (-not $ok) {
+  $h = Join-Path $Sys32 'drivers\\etc\\hosts'
+  if (Test-Path -LiteralPath $h) {
+    $keep = New-Object System.Collections.Generic.List[string]
+    $skip = $false
+    foreach ($l in ([IO.File]::ReadAllText($h) -split "\\r?\\n")) {
+      if ($l -ceq '${BRAND.hostsMarkerBegin}') { $skip = $true; continue }
+      if ($l -ceq '${BRAND.hostsMarkerEnd}') { $skip = $false; continue }
+      if (-not $skip) { $keep.Add($l) }
+    }
+    [IO.File]::WriteAllText($h, (($keep -join "\`r\`n").TrimEnd() + "\`r\`n"), (New-Object System.Text.UTF8Encoding($false)))
+  }
 }
 Remove-Item -LiteralPath $Dir -Recurse -Force
-ipconfig /flushdns | Out-Null
+& (Join-Path $Sys32 'ipconfig.exe') /flushdns | Out-Null
 exit 0
 `;
 }
 
+/**
+ * PowerShell that asks for elevation (one UAC prompt) and then runs `script`
+ * from `dir` - but only after checking the bytes on disk against `hash`. The
+ * check travels on the command line rather than in a file, and the verified
+ * bytes are the ones executed, so there is no window in which the file on disk
+ * could be swapped for another.
+ */
+function winVerifyingCommand(dir, script, hash, { elevate = true } = {}) {
+  const inner = [
+    "$ErrorActionPreference = 'Stop'",
+    `$Src = '${String(dir).replace(/'/g, "''")}'`,
+    `$b = [IO.File]::ReadAllBytes((Join-Path $Src '${script}'))`,
+    "$h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-', '')",
+    `if ($h -ne '${String(hash).toUpperCase()}') { exit 1233 }`,
+    'Invoke-Expression ([Text.Encoding]::UTF8.GetString($b))',
+    'exit 0',
+  ].join('\n');
+  const enc = Buffer.from(inner, 'utf16le').toString('base64');
+  if (!elevate) return { args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc] };
+  const outer = [
+    "$ErrorActionPreference = 'Stop'",
+    'try {',
+    "  $ps = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+    `  $p = Start-Process -FilePath $ps -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${enc}'`,
+    '  exit $p.ExitCode',
+    '} catch { exit 1223 }',
+  ].join('\n');
+  return { args: ['-NoProfile', '-NonInteractive', '-Command', outer] };
+}
 /** PowerShell one-liner that runs `scriptPath` elevated (UAC prompt) and returns its exit code. */
 function winElevateCommand(scriptPath) {
   const p = String(scriptPath).replace(/'/g, "''");
@@ -433,5 +637,5 @@ function macElevateAppleScript(scriptPath, args, prompt) {
 
 module.exports = {
   HELPER_VERSION, MAC, WIN, macHelperSh, macPlist, macInstallSh, macUninstallSh,
-  winHelperPs1, winInstallPs1, winUninstallPs1, winElevateCommand, macElevateAppleScript,
+  winHelperPs1, winInstallPs1, winUninstallPs1, winElevateCommand, winVerifyingCommand, macElevateAppleScript,
 };

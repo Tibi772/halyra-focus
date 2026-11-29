@@ -955,6 +955,10 @@ const isMinimal = () => uiMode() === 'minimal';
 function protection() {
   const ev = S && S.eval;
   const hp = (S && S.helper) || {};
+  // Before anything else: a helper that could have been tampered with is not a
+  // weaker protection, it is none, and it stays wrong until it is reinstalled —
+  // so it is worth saying even while nothing is being blocked.
+  if (hp.insecure) return { key: 'error', insecure: true };
   if (!ev || !ev.blocking) return { key: 'off' };
   const appStuck = hp.appsFailing && S.now - hp.appsFailing > 20000;
   const sitesStuck = hp.installed && ev.sitesCount && !hp.verified
@@ -982,7 +986,7 @@ function statusCard() {
       h('div', { class: 'st-text' },
         h('b', null, t(`prot.${p.key}`)),
         h('span', null, p.key === 'error'
-          ? t(p.apps ? 'helper.appStuck' : 'helper.notWorking')
+          ? t(p.insecure ? 'helper.insecure' : p.apps ? 'helper.appStuck' : 'helper.notWorking')
           : p.key === 'partial'
             ? t(p.why === 'browsers' ? 'prot.whyBrowsers' : 'prot.whyHelper')
             : ev.blocking

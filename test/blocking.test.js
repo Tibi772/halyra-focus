@@ -68,7 +68,7 @@ test('blocklist file carries parts + allowlist for the helper', () => {
 
 test('Windows helper script contains the policy sync and its version', () => {
   const ps = helper.winHelperPs1();
-  assert.match(ps, /halyra-helper-version: 8/);
+  assert.match(ps, new RegExp(`halyra-helper-version: ${helper.HELPER_VERSION.win}`));
   assert.match(ps, /ForceGoogleSafeSearch/);
   assert.match(ps, /ForceYouTubeRestrict/);
   assert.match(ps, /URLBlocklist/);
