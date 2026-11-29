@@ -798,3 +798,34 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 .recipe .rc-text b { display: block; font-size: 14px; font-weight: 600; }
 .recipe .rc-text small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 2px; }
 .recipe svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+
+/* Minimal Focus: the status and the one button, before anything else. */
+.card.status { display: grid; gap: 14px; }
+.st-row { display: flex; align-items: center; gap: 13px; }
+.st-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; background: var(--muted); box-shadow: 0 0 0 0 transparent; }
+.st-text { flex: 1; min-width: 0; }
+.st-text b { display: block; font-size: 19px; letter-spacing: -.01em; }
+.st-text span { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: 3px; }
+.st-clock { text-align: right; flex: none; }
+.st-clock b { display: block; font-size: 27px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.st-clock small { color: var(--muted); font-size: 11px; }
+.st-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.st-on .st-dot { background: var(--ok, #54d18c); box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok, #54d18c) 18%, transparent); }
+.st-applying .st-dot { background: var(--accent); animation: st-pulse 1.6s ease-in-out infinite; }
+.st-partial .st-dot { background: #f0b429; box-shadow: 0 0 0 5px rgba(240, 180, 41, .16); }
+.st-error .st-dot { background: var(--danger, #ff6b6b); box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger, #ff6b6b) 18%, transparent); }
+.card.status.st-error { border-color: color-mix(in srgb, var(--danger, #ff6b6b) 42%, var(--border)); }
+.card.status.st-partial { border-color: color-mix(in srgb, #f0b429 38%, var(--border)); }
+@keyframes st-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .st-applying .st-dot { animation: none; } }
+
+.mode-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 9px; margin-top: 12px; }
+.mode-opt {
+  padding: 13px 15px; border-radius: var(--r-sm); cursor: pointer; text-align: left;
+  background: var(--panel); border: 1px solid var(--border); color: var(--text); font: inherit;
+  transition: border-color .15s ease, background .15s ease;
+}
+.mode-opt:hover { border-color: var(--border-2); }
+.mode-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.mode-opt b { font-size: 14px; font-weight: 600; }

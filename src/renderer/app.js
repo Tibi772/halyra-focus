@@ -367,7 +367,7 @@ function soundBar() {
 
 function structKey() {
   const ev = S.eval;
-  return [S.rev, S.lang, S.settings.theme, ev.blocking, ev.mode, ev.sources.map((s) => `${s.id}:${s.phase}:${s.endsAt}`).join(','),
+  return [S.rev, S.lang, S.settings.theme, uiMode(), S.helper.appsFailing, S.helper.failingSince, ev.blocking, ev.mode, ev.sources.map((s) => `${s.id}:${s.phase}:${s.endsAt}`).join(','),
     S.helper.installed, S.helper.verified, S.helper.outdated, S.browsers ? S.browsers.denied.join(',') + S.browsers.waiting.join(',') : '', S.unlock ? S.unlock.kind : '', ui.view, JSON.stringify(permState()), S.stats.todayBlocks, Math.floor(S.stats.todayMinutes),
     S.cloud ? `${S.cloud.signedIn}${S.cloud.lastSync}${S.cloud.error}` : '', S.season ? 1 : 0, S.levels ? `${S.levels.level}:${S.levels.gems.filter((g) => g.got).length}` : '', `${S.settings.growOn}${S.settings.growItem}${S.stats.garden ? S.stats.garden.grown + S.stats.garden.withered : 0}`, ui.view === 'lists' ? Object.values(S.usage || {}).map((x) => Math.floor(x / 60)).join(',') : ''].join('|');
 }
@@ -492,7 +492,9 @@ function openPermissions() {
 // ------------------------------------------------------------------ shell
 
 function renderSidebar() {
-  const hidden = new Set(S.settings.hiddenNav || []);
+  // Minimal Focus keeps the island and the ranks out of the way; they are one
+  // switch away in Settings, not gone.
+  const hidden = new Set([...(S.settings.hiddenNav || []), ...(isMinimal() ? ['island', 'ranks'] : [])]);
   const nav = [['focus', 'focus'], ['lists', 'lists'], ['schedules', 'schedules'], ['stats', 'stats'], ['island', 'island'], ['ranks', 'ranks'], ['settings', 'settings']]
     .filter(([id]) => !hidden.has(id) && !(isMobile() && id === 'ranks'));
   const ev = S.eval;
@@ -930,12 +932,79 @@ function awayCard() {
       h('span', { class: 'muted small away-when' }, fmtClock(n.at))))));
 }
 
+/**
+ * Which face the app is wearing. "minimal" is one screen with one button and an
+ * honest status; "grow" adds the island, levels and the rest. Nobody has chosen
+ * yet on an existing install, so someone already a few levels in keeps what
+ * they had and a new install starts simple.
+ */
+function uiMode() {
+  const set = S.settings && S.settings.uiMode;
+  if (set === 'minimal' || set === 'grow') return set;
+  return S.levels && S.levels.level > 3 ? 'grow' : 'minimal';
+}
+const isMinimal = () => uiMode() === 'minimal';
+
+/**
+ * What the protection is actually doing, in one word, from what the main
+ * process reports rather than from the fact that a session exists. The whole
+ * point is that "a block is running" and "things are really blocked" are two
+ * different claims, and the second one is the one worth showing.
+ */
+function protection() {
+  const ev = S.eval;
+  if (!ev || !ev.blocking) return { key: 'off' };
+  const appStuck = S.helper.appsFailing && S.now - S.helper.appsFailing > 20000;
+  const sitesStuck = S.helper.installed && ev.sitesCount && !S.helper.verified
+    && S.helper.failingSince && S.now - S.helper.failingSince > 30000;
+  if (appStuck || sitesStuck) return { key: 'error', apps: Boolean(appStuck), sites: Boolean(sitesStuck) };
+  const waiting = S.browsers && S.browsers.waiting && S.browsers.waiting.length;
+  const denied = S.browsers && S.browsers.denied && S.browsers.denied.length;
+  const notYet = ev.sitesCount && S.helper.supported && !S.helper.installed;
+  if (denied || notYet) return { key: 'partial', why: denied ? 'browsers' : 'helper' };
+  if (ev.sitesCount && S.helper.installed && !S.helper.verified) return { key: 'applying' };
+  if (waiting) return { key: 'applying' };
+  return { key: 'on' };
+}
+
+/** The status block at the top of Minimal Focus: state, time left, one action. */
+function statusCard() {
+  const ev = S.eval;
+  const p = protection();
+  const left = ev.blocking && ev.endsAt ? Math.max(0, ev.endsAt - S.now) : 0;
+  const mm = Math.floor(left / 60000);
+  const clock = left ? `${String(Math.floor(mm / 60)).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}` : null;
+  return h('div', { class: `card status st-${p.key}` },
+    h('div', { class: 'st-row' },
+      h('span', { class: 'st-dot' }),
+      h('div', { class: 'st-text' },
+        h('b', null, t(`prot.${p.key}`)),
+        h('span', null, p.key === 'error'
+          ? t(p.apps ? 'helper.appStuck' : 'helper.notWorking')
+          : p.key === 'partial'
+            ? t(p.why === 'browsers' ? 'prot.whyBrowsers' : 'prot.whyHelper')
+            : ev.blocking
+              ? t('focus.blockingCount', { sites: ev.sitesCount, apps: ev.appsCount })
+              : t('prot.offSub'))),
+      clock ? h('div', { class: 'st-clock' }, h('b', null, clock), h('small', null, t('prot.left'))) : null),
+    h('div', { class: 'st-actions' },
+      ev.blocking
+        ? h('button', { class: 'btn danger', onclick: openUnlock }, icon(modeIcon(ev.mode)), t('focus.stop'))
+        : h('button', { class: 'btn accent big', onclick: () => startFocus() }, icon('play'), t('prot.start')),
+      !ev.blocking && ev.next ? h('span', { class: 'muted small' }, t('focus.next', { name: ev.next.name, when: fmtWhen(ev.next.at) })) : null,
+      p.key === 'error' ? h('button', { class: 'btn sm', onclick: installHelper }, t('helper.reapply')) : null));
+}
+
 function renderFocus() {
   const ev = S.eval;
   const parts = [];
   const away = awayCard();
   if (away) parts.push(away);
   const active = ev.sources.length > 0;
+  // Minimal Focus: the status and the one button come first, before anything
+  // else can compete for the screen. Everything below still renders; it is the
+  // order and what is left out that makes it simple, not a second code path.
+  if (isMinimal()) parts.push(statusCard());
   const session = ev.sources.find((s) => s.type === 'session');
   const onBreak = session && session.phase === 'break';
   parts.push(head(new Date(S.now).toLocaleDateString(S.lang, { weekday: 'long', month: 'long', day: 'numeric' }),
@@ -1662,6 +1731,7 @@ function renderSettings() {
         h('div', { class: 'set-row', style: { marginTop: '8px' } }, h('div', { class: 'label' }, t('set.language')),
           h('select', { class: 'select', style: { width: '200px' }, onchange: (e) => patchConfig({ settings: { lang: e.target.value } }) },
             [['auto', t('set.auto')], ['hu', 'Magyar'], ['en', 'English']].map(([v, n]) => h('option', { value: v, selected: s.lang === v }, n))))),
+      uiModeCard(),
       personalizeCard(),
       aiCard(),
       aiPersonaCard(),

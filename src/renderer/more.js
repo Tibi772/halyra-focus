@@ -297,6 +297,20 @@ function profileCard() {
 
 // ------------------------------------------------------------------ personalise
 
+/** Minimal or Grow: the first thing in Personalise, because it changes the most. */
+function uiModeCard() {
+  const cur = (S.settings && S.settings.uiMode) || (S.levels && S.levels.level > 3 ? 'grow' : 'minimal');
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' },
+      h('div', null,
+        h('div', { class: 'card-title' }, t('set.uiMode')),
+        h('div', { class: 'card-sub' }, t('set.uiModeSub')))),
+    h('div', { class: 'mode-pick' }, ['minimal', 'grow'].map((m) => h('button', {
+      class: `mode-opt${cur === m ? ' on' : ''}`,
+      onclick: () => patchConfig({ settings: { uiMode: m } }),
+    }, h('b', null, t(`ui.${m}`))))));
+}
+
 function personalizeCard() {
   const s = S.settings;
   const hidden = new Set(s.hiddenNav || []);
