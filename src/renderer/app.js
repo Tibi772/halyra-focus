@@ -367,7 +367,7 @@ function soundBar() {
 
 function structKey() {
   const ev = S.eval;
-  return [S.rev, S.lang, S.settings.theme, uiMode(), S.helper.appsFailing, S.helper.failingSince, ev.blocking, ev.mode, ev.sources.map((s) => `${s.id}:${s.phase}:${s.endsAt}`).join(','),
+  return [S.rev, S.lang, S.settings.theme, uiMode(), S.helper && S.helper.appsFailing, S.helper && S.helper.failingSince, ev.blocking, ev.mode, ev.sources.map((s) => `${s.id}:${s.phase}:${s.endsAt}`).join(','),
     S.helper.installed, S.helper.verified, S.helper.outdated, S.browsers ? S.browsers.denied.join(',') + S.browsers.waiting.join(',') : '', S.unlock ? S.unlock.kind : '', ui.view, JSON.stringify(permState()), S.stats.todayBlocks, Math.floor(S.stats.todayMinutes),
     S.cloud ? `${S.cloud.signedIn}${S.cloud.lastSync}${S.cloud.error}` : '', S.season ? 1 : 0, S.levels ? `${S.levels.level}:${S.levels.gems.filter((g) => g.got).length}` : '', `${S.settings.growOn}${S.settings.growItem}${S.stats.garden ? S.stats.garden.grown + S.stats.garden.withered : 0}`, ui.view === 'lists' ? Object.values(S.usage || {}).map((x) => Math.floor(x / 60)).join(',') : ''].join('|');
 }
@@ -939,7 +939,8 @@ function awayCard() {
  * they had and a new install starts simple.
  */
 function uiMode() {
-  const set = S.settings && S.settings.uiMode;
+  if (!S || !S.settings) return 'minimal';
+  const set = S.settings.uiMode;
   if (set === 'minimal' || set === 'grow') return set;
   return S.levels && S.levels.level > 3 ? 'grow' : 'minimal';
 }
@@ -952,17 +953,18 @@ const isMinimal = () => uiMode() === 'minimal';
  * different claims, and the second one is the one worth showing.
  */
 function protection() {
-  const ev = S.eval;
+  const ev = S && S.eval;
+  const hp = (S && S.helper) || {};
   if (!ev || !ev.blocking) return { key: 'off' };
-  const appStuck = S.helper.appsFailing && S.now - S.helper.appsFailing > 20000;
-  const sitesStuck = S.helper.installed && ev.sitesCount && !S.helper.verified
-    && S.helper.failingSince && S.now - S.helper.failingSince > 30000;
+  const appStuck = hp.appsFailing && S.now - hp.appsFailing > 20000;
+  const sitesStuck = hp.installed && ev.sitesCount && !hp.verified
+    && hp.failingSince && S.now - hp.failingSince > 30000;
   if (appStuck || sitesStuck) return { key: 'error', apps: Boolean(appStuck), sites: Boolean(sitesStuck) };
   const waiting = S.browsers && S.browsers.waiting && S.browsers.waiting.length;
   const denied = S.browsers && S.browsers.denied && S.browsers.denied.length;
-  const notYet = ev.sitesCount && S.helper.supported && !S.helper.installed;
+  const notYet = ev.sitesCount && hp.supported && !hp.installed;
   if (denied || notYet) return { key: 'partial', why: denied ? 'browsers' : 'helper' };
-  if (ev.sitesCount && S.helper.installed && !S.helper.verified) return { key: 'applying' };
+  if (ev.sitesCount && hp.installed && !hp.verified) return { key: 'applying' };
   if (waiting) return { key: 'applying' };
   return { key: 'on' };
 }
@@ -1888,6 +1890,13 @@ function openOnboarding() {
 api.onState(applyState);
 api.onToast(({ kind, text }) => toast(text, kind));
 api.onNavigate((v) => go(v));
-api.onNotices((list) => { ui.notices = list; if (ui.view === 'focus') renderAll(); });
+// The main process sends these from inside its own handlers, so redrawing
+// straight away can re-enter a render that is still running. Take the list now,
+// draw on the next frame.
+api.onNotices((list) => {
+  ui.notices = Array.isArray(list) ? list : [];
+  if (ui.view !== 'focus') return;
+  requestAnimationFrame(() => { try { renderAll(); } catch (e) { console.warn('[halyra] notices redraw', e); } });
+});
 api.onOpenUnlock(() => { go('focus'); openUnlock(); });
 Promise.all([api.getState(), api.getPresets()]).then(([state, presets]) => { ui.presets = presets; applyState(state); });
