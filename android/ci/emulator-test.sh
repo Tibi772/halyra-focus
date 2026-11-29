@@ -26,7 +26,11 @@ adb shell am start -n $PKG/.MainActivity >/dev/null
 sleep 10
 SOCK=$(adb shell cat /proc/net/unix | grep -o 'webview_devtools_remote_[0-9]*' | head -1)
 adb forward tcp:9222 localabstract:"$SOCK" >/dev/null
-check "App opens and its UI loads (6 tabs)" '[ "$(js "document.querySelectorAll(\".nav-btn\").length")" = "6" ]'
+# A new install starts in Minimal Focus, which keeps the island out of the way.
+check "App opens in Minimal Focus (5 tabs)" '[ "$(js "document.querySelectorAll(\".nav-btn\").length")" = "5" ]'
+check "Minimal Focus leads with a status and one button" '[ "$(js "!!document.querySelector(\".card.status .st-actions .btn\")")" = "true" ]'
+js "api.setConfig({ settings: { uiMode: 'grow' } })" >/dev/null; sleep 2
+check "Grow mode adds the island (6 tabs)" '[ "$(js "document.querySelectorAll(\".nav-btn\").length")" = "6" ]'
 check "No script errors in the app" '[ "$(js "window.__halyraErrors.length")" = "0" ]' "$(js 'window.__halyraErrors')"
 check "Runs as the phone version" '[ "$(js "api.getState().then(s => s.platform)")" = "\"android\"" ]'
 PERMS=$(js "api.getState().then(s => s.mobile.perms)")

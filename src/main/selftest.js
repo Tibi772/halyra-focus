@@ -81,14 +81,26 @@ module.exports = async function selftest(ctx) {
 
   try {
     // ---------------------------------------------------------------- UI
-    const loaded = await waitFor(() => js("document.querySelectorAll('.nav-btn').length === 7"), 30000);
+    // A new install starts in Minimal Focus, which keeps the island and the
+    // ranks out of the sidebar. The rest of this run needs them, so the first
+    // thing it checks is that the simple shape is what a new user gets, and
+    // then it switches to the full one.
+    const minimal = await waitFor(() => js("document.querySelectorAll('.nav-btn').length === 5"), 30000);
+    log('A new install starts in Minimal Focus (5 sections)', minimal);
+    if (minimal) {
+      log('Minimal Focus leads with an honest status', await js("!!document.querySelector('.card.status .st-text b') && !!document.querySelector('.card.status .st-actions .btn')"));
+      log('…and it says nothing is blocked yet', await js("document.querySelector('.card.status').className.includes('st-off')"));
+      await shot('01-minimal');
+    }
+    await ctx.setConfig({ settings: { uiMode: 'grow' } });
+    const loaded = await waitFor(() => js("document.querySelectorAll('.nav-btn').length === 7"), 20000);
     let why = '';
     if (!loaded) {
       let dom = '';
       try { dom = await js("(document.readyState + ' | api=' + typeof window.api + ' | ' + document.body.innerHTML.slice(0, 600))"); } catch (e) { dom = `executeJavaScript failed: ${e.message}`; }
       why = `${dom}\n--- renderer log ---\n${(ctx.rendererLog ? ctx.rendererLog() : []).join('\n')}`;
     }
-    log('UI loads (sidebar with 7 sections)', loaded, why);
+    log('Grow mode shows every section (7)', loaded, why);
     if (!loaded) throw new Error('UI did not load — see renderer log above');
     await sleep(700);
     log('First-run onboarding appears', await js("!!document.querySelector('.ob-steps')"));
@@ -104,6 +116,11 @@ module.exports = async function selftest(ctx) {
       log(`View renders: ${views[i]}`, ok);
       await shot(`02-view-${views[i]}`);
     }
+    // the one-tap recipes that block half a site
+    await js("go('lists'); true");
+    await sleep(500);
+    log('Part-of-site recipes are offered', await js("document.querySelectorAll('.recipe').length >= 6"));
+
     // levels & the 3D island
     await js("go('island'); true");
     await sleep(900);
