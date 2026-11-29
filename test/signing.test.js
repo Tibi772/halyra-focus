@@ -17,9 +17,17 @@ test('with nothing configured the config is the unsigned one, unchanged', () => 
   assert.deepEqual(resolve({}), base);
   assert.equal(signing.describe({}), 'unsigned');
   assert.equal(signing.macSigned({}), false);
-  // The file electron-builder actually reads must agree with that.
-  delete require.cache[require.resolve('../electron-builder.config.js')];
-  assert.deepEqual(require('../electron-builder.config.js'), base);
+  // The file electron-builder actually reads must agree with that — and it
+  // only reads it if the name is one of the ones it looks for. Getting that
+  // wrong is silent: it falls back to defaults and builds the wrong thing.
+  const fs2 = require('fs');
+  assert.ok(fs2.existsSync(path.join(__dirname, '..', 'electron-builder.js')), 'the config must be named electron-builder.js');
+  const scripts = require('../package.json').scripts;
+  for (const name of ['dist:mac', 'dist:win']) {
+    assert.match(scripts[name], /--config electron-builder\.js/, `${name} must name the config outright`);
+  }
+  delete require.cache[require.resolve('../electron-builder.js')];
+  assert.deepEqual(require('../electron-builder.js'), base);
 });
 
 test('Windows: Azure Artifact Signing needs all three of its settings', () => {

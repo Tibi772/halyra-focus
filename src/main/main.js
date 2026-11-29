@@ -162,7 +162,7 @@ const SYNC_FRONT = 45000;
 const SYNC_SESSION = 4 * 60000;
 const SYNC_BACKGROUND = 12 * 60000;
 function syncInterval() {
-  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return SYNC_FRONT;
+  if (appInFront()) return SYNC_FRONT;
   if (config.session && config.session.endsAt > Date.now()) return SYNC_SESSION;
   return SYNC_BACKGROUND;
 }
@@ -451,6 +451,15 @@ const QUIET_GAP = 20 * 60000; // at most one nice-to-know popup every 20 minutes
 
 function noticesFor() { return notices.slice(-8); }
 
+/** Is the app the thing the person is looking at right now? */
+function appInFront() {
+  try {
+    if (!win || win.isDestroyed()) return false;
+    if (!win.isVisible()) return false;
+    return typeof win.isFocused === 'function' ? win.isFocused() : true;
+  } catch (_) { return false; }
+}
+
 function notify(title, body, level = 'quiet') {
   const now = Date.now();
   notices.push({ title, body, at: now, level });
@@ -462,8 +471,11 @@ function notify(title, body, level = 'quiet') {
     if (pref === 'important') return;
     if (now - lastNoticeAt < QUIET_GAP) return;
   }
-  // Nothing to interrupt: the app is already in front of you.
-  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return;
+  // Nothing to interrupt: the app is already in front of you. Asked through a
+  // guard because this same code runs on the phone, where the window is a thin
+  // stand-in and a method it happens not to have would throw here, inside a
+  // timer, where nothing would catch it.
+  if (appInFront()) return;
   lastNoticeAt = now;
   try { new Notification({ title, body, silent: !config.settings.sound }).show(); } catch (_) { /* ignore */ }
 }

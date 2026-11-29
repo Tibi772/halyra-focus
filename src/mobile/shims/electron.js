@@ -38,9 +38,12 @@ class BrowserWindow {
   on() {}
   show() {} showInactive() {} hide() {} focus() {} close() {}
   isVisible() { return this.isMain && (typeof document === 'undefined' || document.visibilityState !== 'hidden'); }
+  // On a phone there is no separate idea of focus: the app is either the thing
+  // on screen or it is not.
+  isFocused() { return this.isVisible() && (typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus()); }
   isDestroyed() { return false; }
   setBackgroundColor(c) { if (this.isMain) call('setChrome', String(c)); }
-  setTitleBarOverlay() {} setAlwaysOnTop() {} setIgnoreMouseEvents() {} setVisibleOnAllWorkspaces() {} setPosition() {}
+  setTitleBarOverlay() {} setAlwaysOnTop() {} setIgnoreMouseEvents() {} setVisibleOnAllWorkspaces() {} setPosition() {} setIcon() {}
 }
 
 const app = {

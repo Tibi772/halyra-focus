@@ -108,6 +108,22 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run dist:win
 
+      # If the packaging config is ever not picked up, electron-builder quietly
+      # falls back to its defaults and builds something with the wrong name,
+      # the wrong architecture and no signing — and the first sign of it is a
+      # confusing failure three steps later. Say so here instead.
+      - name: Check the build produced what the config asks for
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then want=("dist/HalyraFocus-mac.dmg" "dist/mac-universal/Halyra Focus.app"); else want=("dist/HalyraFocus-Setup.exe"); fi
+          for p in "${want[@]}"; do
+            if [ ! -e "$p" ]; then
+              echo "::error::missing $p — electron-builder did not use electron-builder.js. Produced:"
+              ls -la dist || true
+              exit 1
+            fi
+          done
+
       # Says in the log what the installer actually got, so a release is never
       # assumed to be signed because the secrets were added at some point.
       - name: Report what was signed

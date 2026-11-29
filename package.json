@@ -12,8 +12,8 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "preview:ui": "node tools/ui-preview.js preview",
-    "dist:mac": "electron-builder --mac --publish never",
-    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --config electron-builder.js --publish never",
+    "dist:win": "electron-builder --win --config electron-builder.js --publish never",
     "site": "node website-src/build.js"
   },
   "devDependencies": {

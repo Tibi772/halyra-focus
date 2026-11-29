@@ -107,3 +107,21 @@ test('phone backend bundle: the desktop app logic runs unchanged on the phone sh
   const u = await api.unlockRequest({ pin: '2468' });
   assert.notEqual(u.status, 'stopped');
 });
+
+test('the phone shim answers every window call the shared brain makes', () => {
+  // main.js is shared: the desktop gets Electron's BrowserWindow, the phone
+  // gets a stand-in. A method the stand-in happens not to have throws inside
+  // whatever timer called it, and on a phone that surfaces as a bare
+  // "Script error." with no file and no line — which is how this went
+  // unnoticed once already. Cheaper to compare the two lists.
+  const fs = require('fs');
+  const path = require('path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  const shim = fs.readFileSync(path.join(__dirname, '..', 'src', 'mobile', 'shims', 'electron.js'), 'utf8');
+  const body = /class BrowserWindow \{[\s\S]*?\n\}/.exec(shim);
+  assert.ok(body, 'the stand-in window class is where it was');
+  const called = new Set([...main.matchAll(/\bwin\.([a-zA-Z]+)\(/g)].map((m) => m[1]));
+  const missing = [...called].filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(body[0])).sort();
+  assert.deepEqual(missing, [], 'main.js calls window methods the phone shim does not have');
+  assert.ok(called.size > 5, 'the scan found the calls');
+});
