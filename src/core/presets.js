@@ -3,7 +3,7 @@
 // ("Discord" -> /Discord.app/), by Windows executable name ("Discord.exe") and by
 // Android package name ("com.discord").
 // Bump PRESET_REV when apps are added, so existing preset lists pick them up once.
-const PRESET_REV = 2;
+const PRESET_REV = 3;
 const A = (name, android, mac = [], win = []) => ({ name, mac, win, android });
 
 const PRESETS = [
@@ -152,6 +152,93 @@ const PRESETS = [
       'x.com/explore', 'x.com/i/trends', 'twitter.com/explore', 'reddit.com/r/all', 'reddit.com/r/popular', 'tiktok.com/foryou', 'tiktok.com/explore',
       'linkedin.com/feed', 'threads.net/for_you',
     ],
+    apps: [],
+  },
+  // ---------------------------------------------------------------- recipes
+  // The split people actually ask for: the same site is work in one place and a
+  // hole in the floor in another. Each of these blocks only the part that eats
+  // the evening and leaves the part you came for, so "block YouTube" stops
+  // being all or nothing. Paths only — nothing here closes an app.
+  {
+    id: 'yt-shorts',
+    emoji: '▶️',
+    recipe: true,
+    name: { en: 'YouTube without Shorts and the feed', hu: 'YouTube Shorts és hírfolyam nélkül' },
+    sub: {
+      en: 'Search, subscriptions, playlists and any video you open still work.',
+      hu: 'A keresés, a feliratkozások, a lejátszási listák és a megnyitott videók maradnak.',
+    },
+    sites: [],
+    paths: [
+      'youtube.com/shorts', 'm.youtube.com/shorts', 'youtube.com/feed/trending',
+      'youtube.com/feed/explore', 'youtube.com/gaming', 'youtube.com/feed/storefront',
+    ],
+    apps: [],
+  },
+  {
+    id: 'reddit-feed',
+    emoji: '👽',
+    recipe: true,
+    name: { en: 'Reddit without the front page', hu: 'Reddit főoldal nélkül' },
+    sub: {
+      en: 'A subreddit you go to on purpose still opens; the endless front page does not.',
+      hu: 'Egy konkrét subreddit megnyílik; a végtelen főoldal nem.',
+    },
+    sites: [],
+    paths: [
+      'reddit.com/r/all', 'reddit.com/r/popular', 'reddit.com/best', 'reddit.com/hot',
+      'reddit.com/rising', 'reddit.com/top', 'old.reddit.com/r/all', 'old.reddit.com/r/popular',
+    ],
+    apps: [],
+  },
+  {
+    id: 'ig-reels',
+    emoji: '📸',
+    recipe: true,
+    name: { en: 'Instagram without Reels and Explore', hu: 'Instagram Reels és Felfedezés nélkül' },
+    sub: { en: 'Messages and the people you follow stay.', hu: 'Az üzenetek és a követettek maradnak.' },
+    sites: [],
+    paths: ['instagram.com/reels', 'instagram.com/reel', 'instagram.com/explore'],
+    apps: [],
+  },
+  {
+    id: 'x-foryou',
+    emoji: '✖️',
+    recipe: true,
+    name: { en: 'X without For You and Trends', hu: 'X a Neked és a Trendek nélkül' },
+    sub: { en: 'Messages, notifications and a profile you open still work.', hu: 'Az üzenetek, az értesítések és a profilok maradnak.' },
+    sites: [],
+    paths: ['x.com/explore', 'x.com/i/trends', 'twitter.com/explore', 'twitter.com/i/trends'],
+    apps: [],
+  },
+  {
+    id: 'fb-feed',
+    emoji: '👥',
+    recipe: true,
+    name: { en: 'Facebook without the feed', hu: 'Facebook hírfolyam nélkül' },
+    sub: { en: 'Events, groups and Messenger stay reachable.', hu: 'Az események, a csoportok és a Messenger elérhető marad.' },
+    sites: [],
+    paths: ['facebook.com/reel', 'facebook.com/reels', 'facebook.com/watch', 'facebook.com/stories'],
+    apps: [],
+  },
+  {
+    id: 'li-feed',
+    emoji: '💼',
+    recipe: true,
+    name: { en: 'LinkedIn without the feed', hu: 'LinkedIn hírfolyam nélkül' },
+    sub: { en: 'Messages, jobs and profiles stay.', hu: 'Az üzenetek, az állások és a profilok maradnak.' },
+    sites: [],
+    paths: ['linkedin.com/feed', 'linkedin.com/posts'],
+    apps: [],
+  },
+  {
+    id: 'tt-foryou',
+    emoji: '🎵',
+    recipe: true,
+    name: { en: 'TikTok without For You', hu: 'TikTok a Neked oldal nélkül' },
+    sub: { en: 'Search and a link someone sent you still open.', hu: 'A keresés és a kapott linkek megnyílnak.' },
+    sites: [],
+    paths: ['tiktok.com/foryou', 'tiktok.com/explore'],
     apps: [],
   },
   {

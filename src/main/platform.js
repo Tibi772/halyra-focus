@@ -254,11 +254,52 @@ function helperInstalled() {
   } catch (_) { return false; }
 }
 
+/**
+ * Hands the privileged helper a new rule list.
+ *
+ * Written to a temporary file in the same folder, flushed, and renamed over the
+ * real one, so the helper never reads a half-written list: a crash or a power
+ * cut in the middle leaves the previous rules in place rather than a truncated
+ * file that could block the wrong things or nothing at all. The previous list
+ * is kept beside it as .bak so there is something to go back to.
+ */
 function writeRules(hosts, expiresAt, extra) {
   const p = rulesPath();
   if (!p) return false;
+  const body = hostsLib.blocklistFile(hosts, expiresAt, extra);
+  const tmp = `${p}.new`;
   try {
-    fs.writeFileSync(p, hostsLib.blocklistFile(hosts, expiresAt, extra));
+    try { if (fs.existsSync(p)) fs.copyFileSync(p, `${p}.bak`); } catch (_) { /* a backup is a nicety */ }
+    const fd = fs.openSync(tmp, 'w');
+    try {
+      fs.writeFileSync(fd, body);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, p);
+    // Read it back: if what landed is not what we meant, the helper is about to
+    // act on something we did not write.
+    return fs.readFileSync(p, 'utf8') === body;
+  } catch (_) {
+    try { fs.rmSync(tmp, { force: true }); } catch (_) { /* ignore */ }
+    // Windows cannot always rename over an open file; fall back to a plain
+    // write rather than leaving the rules stale and the block unapplied.
+    try {
+      fs.writeFileSync(p, body);
+      return fs.readFileSync(p, 'utf8') === body;
+    } catch (_) { return false; }
+  }
+}
+
+/**
+ * Puts back the previous rule list. Used when a new one is written but the
+ * hosts file never shows it, which means the helper choked on what we sent.
+ */
+function rollbackRules() {
+  const p = rulesPath();
+  if (!p) return false;
+  try {
+    if (!fs.existsSync(`${p}.bak`)) return false;
+    fs.copyFileSync(`${p}.bak`, p);
     return true;
   } catch (_) { return false; }
 }
@@ -370,7 +411,7 @@ async function uninstallHelper(prompt, { nonInteractive = false } = {}) {
 
 module.exports = {
   IS_MAC, IS_WIN, findBlocked, activeWebPage, kill, listInstalledApps, appFromPath,
-  helperInstalled, helperVersion, helperOutdated, writeRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
+  helperInstalled, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
   createBrowserGuard, startBlockServer, unfilterableBrowsers, openAutomationSettings, handlers,
   makeHider: (onHidden) => new hider.Hider(onHidden), appAction: hider.actionFor,
 };

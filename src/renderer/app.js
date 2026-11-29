@@ -1237,10 +1237,27 @@ function renderLists() {
       h('div', { class: 'lc-icons' }, [...l.sites.slice(0, 3), ...appsHere(l).slice(0, 2).map((a) => a.name)].map((x) => h('span', { class: 'mini-tag' }, x))))),
     h('button', { class: 'card list-card add', onclick: newList }, icon('plus'), t('lists.new')));
   const out = [head(t('nav.lists'), t('lists.title'), t('lists.sub')), grid];
-  if (avail.length) {
+  const recipes = avail.filter((p) => p.recipe);
+  const plain = avail.filter((p) => !p.recipe);
+  if (plain.length) {
     out.push(h('div', { class: 'card', style: { marginTop: '16px' } },
       h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('lists.fromPreset'))),
-      h('div', { class: 'row' }, avail.map((p) => h('button', { class: 'chip', onclick: () => addPreset(p) }, h('span', { class: 'emoji' }, p.emoji), p.name[S.lang] || p.name.en, icon('plus'))))));
+      h('div', { class: 'row' }, plain.map((p) => h('button', { class: 'chip', onclick: () => addPreset(p) }, h('span', { class: 'emoji' }, p.emoji), p.name[S.lang] || p.name.en, icon('plus'))))));
+  }
+  // The same site is work in one place and a hole in the floor in another, so
+  // these get their own card: one tap blocks the hole and leaves the rest.
+  if (recipes.length) {
+    out.push(h('div', { class: 'card', style: { marginTop: '16px' } },
+      h('div', { class: 'card-head' },
+        h('div', null,
+          h('div', { class: 'card-title' }, t('lists.recipes')),
+          h('div', { class: 'card-sub' }, t('lists.recipesSub')))),
+      h('div', { class: 'recipe-grid' }, recipes.map((p) => h('button', { class: 'recipe', onclick: () => addPreset(p) },
+        h('span', { class: 'emoji' }, p.emoji),
+        h('span', { class: 'rc-text' },
+          h('b', null, p.name[S.lang] || p.name.en),
+          h('small', null, (p.sub && (p.sub[S.lang] || p.sub.en)) || '')),
+        icon('plus'))))));
   }
   return out;
 }

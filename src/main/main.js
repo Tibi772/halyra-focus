@@ -62,6 +62,7 @@ let hostsState = { installed: false, verified: false, expected: 0, failingSince:
 // quiet, for the same reason as the website rules: a block that says it is on
 // while the app is still open is worse than one that admits it.
 let appsFailing = 0;
+let hostsRolledBack = false;
 let installedAppsCache = null;
 let statsDirty = false;
 let statsSyncDirty = false; // stats changed since the last cloud push
@@ -810,7 +811,19 @@ function tick() {
   // Re-check while a block is running, not only when something changes: an
   // update, another tool or a crash can quietly undo the rules mid-session.
   const recheck = hostsState.installed && (!hostsState.verified ? tickCount % 10 === 0 : ev.blocking && tickCount % 120 === 3);
-  if (recheck) hostsState.verified = platform.verifyHosts(sitesFor(ev)).ok;
+  if (recheck) {
+    hostsState.verified = platform.verifyHosts(sitesFor(ev)).ok;
+    // Rules written but never showing up in the hosts file means the helper
+    // choked on what we sent it. Put the previous list back and write ours
+    // again from scratch rather than leaving the machine in between the two.
+    if (!hostsState.verified && hostsState.failingSince && now - hostsState.failingSince > 60000 && !hostsRolledBack) {
+      hostsRolledBack = true;
+      log('website rules are not landing — rolling back and rewriting');
+      if (platform.rollbackRules) platform.rollbackRules();
+      lastHostsKey = '';
+    }
+    if (hostsState.verified) hostsRolledBack = false;
+  }
   if (hostsState.installed && ev.blocking && ev.sites.length && !hostsState.verified) {
     if (!hostsState.failingSince) hostsState.failingSince = now;
   } else {
