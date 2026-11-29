@@ -47,15 +47,24 @@ function extractJson(text) {
   try { return JSON.parse(m[0]); } catch (_) { return null; }
 }
 
+/**
+ * An API key is only written to disk if the operating system can actually
+ * encrypt it. Base64 is not encryption — storing a key that way reads as
+ * "protected" while being plain text to anyone who opens the file — so when
+ * the keychain is unavailable we refuse and say so, and the key lives in
+ * memory for this run only.
+ */
 function encryptKey(key) {
-  if (safeStorage.isEncryptionAvailable()) return `enc:${safeStorage.encryptString(key).toString('base64')}`;
-  return `b64:${Buffer.from(key, 'utf8').toString('base64')}`;
+  if (!safeStorage.isEncryptionAvailable()) return null;
+  return `enc:${safeStorage.encryptString(key).toString('base64')}`;
 }
 
 function decryptKey(stored) {
   if (!stored) return null;
   try {
     if (stored.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(stored.slice(4), 'base64'));
+    // Keys written by an older version without OS encryption: read once so the
+    // user is not locked out, but they are re-saved encrypted or dropped.
     if (stored.startsWith('b64:')) return Buffer.from(stored.slice(4), 'base64').toString('utf8');
   } catch (_) { /* key unreadable (other machine) */ }
   return null;

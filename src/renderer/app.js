@@ -1006,6 +1006,11 @@ function renderFocus() {
       session ? h('button', { class: 'btn', onclick: async () => { const r = await api.extendSession({ minutes: 15 }); if (r.state) applyState(r.state); } },
         icon('plus'), S.session && S.session.pomodoro ? `+1 ${t('focus.cycles').toLowerCase()}` : t('focus.extend', { m: 15 })) : null,
       h('button', { class: 'btn danger', onclick: openUnlock }, icon(modeIcon(ev.mode)), t('focus.stop'))));
+    // An app that refuses to close is the other half of the same honesty: say
+    // it out loud instead of letting the session look like it is holding.
+    if (ev.blocking && S.helper.appsFailing && S.now - S.helper.appsFailing > 20000) {
+      right.append(h('div', { class: 'warnline' }, icon('shield'), h('span', null, t('helper.appStuck'))));
+    }
     if (S.helper.installed && ev.blocking && ev.sitesCount) {
       // Honest status. A blocker that says "blocking" while nothing is blocked
       // is worse than one that admits it, so after half a minute of the rules

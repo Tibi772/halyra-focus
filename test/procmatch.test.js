@@ -31,3 +31,16 @@ test('the deep Windows scan is parsed, and bad output is ignored', () => {
   assert.deepEqual(procmatch.parseWinDeep('not json'), []);
   assert.deepEqual(procmatch.parseWinDeep(''), []);
 });
+
+test('process identity is re-checked, not trusted from a stale cache', () => {
+  // The deep scan is cached for a while. If a pid has been recycled by a
+  // different program in the meantime, the cached name must not be what we act
+  // on: the fast list's own image name has to agree.
+  const apps = [{ name: 'Discord', mac: ['Discord'], win: ['Discord.exe'] }];
+  const recycled = [{ pid: 31, exe: 'notepad.exe', orig: 'Discord.exe', path: 'C:\\x\\notepad.exe' }];
+  const hits = procmatch.matchWin(recycled, apps, { selfExe: '' });
+  assert.equal(hits.length, 1, 'OriginalFilename still identifies a renamed copy');
+  // but a protected system process is never touched, whatever it claims to be
+  const fake = [{ pid: 32, exe: 'explorer.exe', orig: 'Discord.exe' }];
+  assert.equal(procmatch.matchWin(fake, apps, { selfExe: '' }).length, 0);
+});

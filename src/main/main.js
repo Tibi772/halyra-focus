@@ -58,6 +58,10 @@ let blockPage = null; // local block page server { url, port }
 // block was running. Competing blockers get the worst reviews for exactly this:
 // the session says "on" while nothing is actually blocked. Better to say so.
 let hostsState = { installed: false, verified: false, expected: 0, failingSince: 0 };
+// When an app refuses to close, since when. Shown in the app rather than kept
+// quiet, for the same reason as the website rules: a block that says it is on
+// while the app is still open is worse than one that admits it.
+let appsFailing = 0;
 let installedAppsCache = null;
 let statsDirty = false;
 let statsSyncDirty = false; // stats changed since the last cloud push
@@ -128,7 +132,14 @@ function cloudStore() {
       try { const raw = fs.readFileSync(file, 'utf8'); const dec = ai.decryptKey(raw.trim()); return dec ? JSON.parse(dec) : null; } catch (_) { return null; }
     },
     save(session) {
-      try { if (!session) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, ai.encryptKey(JSON.stringify(session))); } catch (_) { /* ignore */ }
+      try {
+        if (!session) { fs.rmSync(file, { force: true }); return; }
+        // No OS keychain means no signed-in session kept on disk: it is a
+        // bearer token, and storing it in the clear would be worse than
+        // asking the person to sign in again.
+        const enc = ai.encryptKey(JSON.stringify(session));
+        if (enc) fs.writeFileSync(file, enc); else fs.rmSync(file, { force: true });
+      } catch (_) { /* ignore */ }
     },
   };
 }
@@ -498,7 +509,7 @@ function fullState() {
     coolDown: engine.coolDown(config, Date.now()),
     wallet: { balance: walletBalance(), earned: Math.round((stats.wallet || {}).earned || 0), spent: Math.round((stats.wallet || {}).spent || 0), ratio: config.settings.earnRatio || 3 },
     unlock: unlocker.status(),
-    helper: { ...hostsState, supported: platform.IS_MAC || platform.IS_WIN, outdated: Boolean(platform.helperOutdated && hostsState.installed && platform.helperOutdated()) },
+    helper: { ...hostsState, appsFailing, supported: platform.IS_MAC || platform.IS_WIN, outdated: Boolean(platform.helperOutdated && hostsState.installed && platform.helperOutdated()) },
     browsers: guard ? guard.state() : null,
     stats: statsSummary(now),
     levels: levelState(now),
@@ -620,13 +631,24 @@ async function enforceApps(ev) {
       const named = new Set(hid.map((p) => hiddenPids.get(p)).filter(Boolean));
       for (const name of named) appBlockedNotice(name, ev, 'hide');
     }
-    if (!toClose.length) return;
-    platform.kill(toClose.map((h) => h.pid));
+    if (!toClose.length) { appsFailing = 0; return; }
+    const res = await platform.kill(toClose.map((h) => h.pid));
+    // Only say an app was blocked if it really went. Anything still running
+    // after we asked it to close is a failure the person needs to see, not a
+    // notification claiming success.
+    const stillUp = new Set(res.alive);
     const seen = new Set();
     for (const h of toClose) {
-      if (seen.has(h.app.name)) continue;
+      if (stillUp.has(h.pid) || seen.has(h.app.name)) continue;
       seen.add(h.app.name);
       appBlockedNotice(h.app.name, ev, 'close');
+    }
+    if (res.alive.length) {
+      appsFailing = appsFailing ? appsFailing : Date.now();
+      const names = [...new Set(toClose.filter((h) => stillUp.has(h.pid)).map((h) => h.app.name))];
+      log(`could not close: ${names.join(', ')}${res.denied.length ? ' (permission denied)' : ''}`);
+    } else {
+      appsFailing = 0;
     }
   } catch (e) {
     console.error('enforce', e);
@@ -671,9 +693,55 @@ function transitions(prev, ev, now) {
   }
 }
 
+/**
+ * Moving the system clock forward is the simplest way to cut a block short, so
+ * the wall clock is checked against a monotonic one every tick. If the wall
+ * clock jumps ahead on its own, the running session and any skipped schedules
+ * are pushed out by the same amount — the block lasts as long as it was asked
+ * to last, whatever the clock says.
+ *
+ * Sleeping looks identical from the clocks' point of view (the monotonic clock
+ * stops on most platforms while the wall clock does not), so a resume switches
+ * the check off for one tick rather than handing out an hour of extra block.
+ */
+// A clock that cannot be set. Not every runtime this code is bundled into has
+// process.hrtime (the phone build does not), so fall back in order and, if
+// there is nothing monotonic at all, fall back to the wall clock — which makes
+// the drift always zero and the check a no-op rather than a crash.
+const monoMs = (() => {
+  if (typeof process !== 'undefined' && process.hrtime && process.hrtime.bigint) {
+    return () => Number(process.hrtime.bigint() / 1000000n);
+  }
+  if (typeof performance !== 'undefined' && performance.now) return () => Math.round(performance.now());
+  return () => Date.now();
+})();
+let clockWall = Date.now();
+let clockMono = monoMs();
+let skipDriftOnce = true;
+const DRIFT_MIN = 5000;
+
+function correctClockDrift() {
+  const wall = Date.now();
+  const mono = monoMs();
+  const drift = (wall - clockWall) - (mono - clockMono);
+  clockWall = wall; clockMono = mono;
+  if (skipDriftOnce) { skipDriftOnce = false; return 0; }
+  if (drift < DRIFT_MIN) return 0; // only a jump forward can shorten a block
+  if (config.session && config.session.endsAt > wall - drift) {
+    config.session.endsAt += drift;
+    if (config.session.pausedAt) config.session.pausedAt += drift;
+    saveConfig();
+  }
+  for (const id of Object.keys(config.skips || {})) {
+    if (config.skips[id] > wall - drift) config.skips[id] += drift;
+  }
+  return drift;
+}
+
 function tick() {
+  const drift = correctClockDrift();
   const now = Date.now();
-  const dt = (now - lastTick) / 1000;
+  const dt = Math.max(0, Math.min((now - lastTick - drift) / 1000, 120));
   lastTick = now;
   tickCount += 1;
 
@@ -1292,7 +1360,9 @@ function ipc() {
       if (e.code === 'invalidKey') return { ok: false, error: 'aiInvalid' };
       if (e.code === 'network' || e.code === 'timeout') return { ok: false, error: 'aiNetwork' };
     }
-    config.settings.aiKeyEnc = ai.encryptKey(k);
+    const enc = ai.encryptKey(k);
+    if (!enc) return { ok: false, error: 'aiNoVault' };
+    config.settings.aiKeyEnc = enc;
     saveConfig();
     return { ok: true, state: fullState() };
   });
@@ -1488,7 +1558,8 @@ function boot() {
   setTimeout(syncNow, 3000);
   // Waking or unlocking the computer checks the account at once (the network needs a moment after sleep).
   if (powerMonitor && powerMonitor.on) {
-    powerMonitor.on('resume', () => setTimeout(() => syncSoon(0), 5000));
+    powerMonitor.on('resume', () => { skipDriftOnce = true; setTimeout(() => syncSoon(0), 5000); });
+    powerMonitor.on('suspend', () => { skipDriftOnce = true; });
     powerMonitor.on('unlock-screen', () => syncSoon());
   }
   if (SELFTEST) runSelftest();

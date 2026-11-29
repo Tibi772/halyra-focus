@@ -241,7 +241,7 @@ module.exports = async function selftest(ctx) {
     const shownAgain = await waitFor(async () => (await windowState(isMac)) === 'shown', 15000, 700);
     log('Hidden app comes back when the block ends', shownAgain, await windowState(isMac));
     await ctx.setConfig({ settings: { appAction: 'smart' } });
-    ctx.platform.kill((await ctx.platform.findBlocked([TEST_APP])).map((h) => h.pid));
+    await ctx.platform.kill((await ctx.platform.findBlocked([TEST_APP])).map((h) => h.pid));
     const cleaned = await waitFor(() => !fs.readFileSync(ctx.platform.hostsPath(), 'utf8').includes(BLOCK_SITE), 30000);
     log('Stopping removes the site from the hosts file', cleaned);
     const back = await waitFor(async () => (await lookupAll(BLOCK_SITE)).some((a) => a !== '0.0.0.0' && a !== '::' && !a.startsWith('ERR')), 20000, 800);

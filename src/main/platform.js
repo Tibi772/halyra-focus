@@ -120,17 +120,36 @@ async function activeWebPage() {
   return null;
 }
 
-function kill(pids) {
+/**
+ * Closes the given processes and then checks whether they actually closed.
+ *
+ * The old version swallowed every error and told the caller it had worked,
+ * which is how an app ends up reporting a block as active while the thing it
+ * was supposed to close is still on screen. This reports what really happened:
+ * { closed, alive, denied } — denied being the ones the OS refused us.
+ */
+async function kill(pids) {
+  const denied = [];
   for (const pid of pids) {
-    try { process.kill(pid, IS_WIN ? undefined : 'SIGTERM'); } catch (_) { /* gone or not ours */ }
+    try { process.kill(pid, IS_WIN ? undefined : 'SIGTERM'); } catch (e) {
+      if (e && e.code === 'EPERM') denied.push(pid);
+      // ESRCH simply means it had already gone
+    }
   }
   if (!IS_WIN) {
-    setTimeout(() => {
-      for (const pid of pids) {
-        try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch (_) { /* already closed */ }
+    await new Promise((r) => setTimeout(r, 1200));
+    for (const pid of pids) {
+      try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch (e) {
+        if (e && e.code === 'EPERM' && !denied.includes(pid)) denied.push(pid);
       }
-    }, 1500);
+    }
   }
+  await new Promise((r) => setTimeout(r, IS_WIN ? 900 : 400));
+  const alive = [];
+  for (const pid of pids) {
+    try { process.kill(pid, 0); alive.push(pid); } catch (_) { /* gone, as asked */ }
+  }
+  return { closed: pids.filter((p) => !alive.includes(p)), alive, denied };
 }
 
 // ---------------------------------------------------------------- installed apps
