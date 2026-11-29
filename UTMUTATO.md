@@ -150,7 +150,7 @@ Ha később eltüntetnéd: Apple Developer Program (kb. 99 USD/év) + Windows k�
 
 ## 8. Átnevezés (ha nem „Halyra Focus” legyen a neve)
 
-Írd át ezekben: `package.json` (`productName`), `build/electron-builder.base.json` (`productName`, `appId`), `src/shared/brand.js`, `src/shared/i18n.js` és `website-src/content.js` (szövegek). Utána új Release.
+Írd át ezekben: `package.json` (`productName`, `build.productName`, `build.appId`), `src/shared/brand.js`, `src/shared/i18n.js` és `website-src/content.js` (szövegek). Utána új Release.
 
 ## 9. Kipróbálás a saját gépeden (opcionális)
 

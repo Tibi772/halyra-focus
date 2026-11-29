@@ -88,19 +88,22 @@ function macSigned(env = process.env) {
   return Boolean(mac(env));
 }
 
-/** The overlay to merge onto the base builder config. Empty when nothing is set. */
+/**
+ * The overlay electron-builder merges over the "build" field in package.json.
+ *
+ * `mac.identity` lives here rather than in the base config because the two
+ * states need different things: null is how electron-builder is told not to
+ * sign at all, and signing needs it absent so the certificate gets looked up —
+ * and a merge can add a key but not take one away.
+ */
 function overlay(base, env = process.env) {
   const out = {};
+  // Each section is rebuilt from the base rather than handed over as a
+  // fragment: electron-builder would merge a fragment in, but how deeply is
+  // its business, and a packaging config is not the place to find out.
   const win = azure(env) ? { azureSignOptions: azure(env) } : certStore(env) ? { signtoolOptions: certStore(env) } : null;
-  if (win) out.win = { ...base.win, ...win };
-  const m = mac(env);
-  if (m) {
-    // identity: null is how the base config says "do not sign at all"; it has
-    // to go, or electron-builder will not look for the certificate.
-    const macBase = { ...base.mac };
-    delete macBase.identity;
-    out.mac = { ...macBase, ...m };
-  }
+  if (win) out.win = { ...(base && base.win), ...win };
+  out.mac = { ...(base && base.mac), ...(mac(env) || { identity: null }) };
   return out;
 }
 

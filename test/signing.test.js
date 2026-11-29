@@ -8,34 +8,53 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const signing = require('../build/signing.js');
-const base = require('../build/electron-builder.base.json');
+const base = require('../package.json').build;
 
 const resolve = (env) => ({ ...base, ...signing.overlay(base, env) });
 
-test('with nothing configured the config is the unsigned one, unchanged', () => {
-  assert.deepEqual(signing.overlay(base, {}), {});
-  assert.deepEqual(resolve({}), base);
+test('with nothing configured the build is the unsigned one it always was', () => {
+  const c = resolve({});
+  // null is how electron-builder is told not to sign at all. It is the one
+  // thing the unsigned overlay has to say, and the state the app has shipped
+  // in from the start.
+  assert.equal(c.mac.identity, null);
+  assert.ok(!c.mac.hardenedRuntime, 'the hardened runtime belongs with a real certificate');
+  assert.ok(!c.mac.notarize);
+  assert.ok(!c.win.signtoolOptions && !c.win.azureSignOptions, 'nothing to sign Windows with');
   assert.equal(signing.describe({}), 'unsigned');
   assert.equal(signing.macSigned({}), false);
-  // The file electron-builder actually reads must agree with that — and it
-  // only reads it if the name is one of the ones it looks for. Getting that
-  // wrong is silent: it falls back to defaults and builds the wrong thing.
+  // Everything else comes from package.json untouched — the targets and the
+  // artifact names above all, because CI checks the installers by those names
+  // and that check is what proves the config reached electron-builder at all.
+  assert.deepEqual(c.mac.target, base.mac.target);
+  assert.deepEqual(c.win.target, base.win.target);
+  assert.equal(c.mac.artifactName, 'HalyraFocus-mac.${ext}');
+  assert.equal(c.win.artifactName, 'HalyraFocus-Setup.${ext}');
+  assert.equal(c.afterPack, 'build/adhoc-sign.js');
+});
+
+test('the installers are built through the API, not a config file', () => {
+  // A separate electron-builder config file is read on macOS and silently
+  // ignored on Windows, where the build then does nothing at all and still
+  // exits 0. So the config goes in through the API, and the base stays in
+  // package.json where electron-builder has always found it.
   const fs2 = require('fs');
-  assert.ok(fs2.existsSync(path.join(__dirname, '..', 'electron-builder.js')), 'the config must be named electron-builder.js');
-  // Passing it with --config instead is not an option: that silently stopped
-  // the Windows build from doing anything, so the file name is the mechanism
-  // and nothing may override it.
-  const scripts = require('../package.json').scripts;
-  for (const name of ['dist:mac', 'dist:win']) {
-    assert.ok(!/--config|[^a-z]-c\b/.test(scripts[name]), `${name} must let electron-builder find the config by name`);
+  const pkg = require('../package.json');
+  assert.ok(pkg.build && pkg.build.appId, 'the base config lives in package.json');
+  for (const name of ['electron-builder.js', 'electron-builder.json', 'electron-builder.yml', 'build/electron-builder.base.json']) {
+    assert.ok(!fs2.existsSync(path.join(__dirname, '..', name)), `${name} must not exist`);
   }
-  delete require.cache[require.resolve('../electron-builder.js')];
-  assert.deepEqual(require('../electron-builder.js'), base);
+  for (const name of ['dist:mac', 'dist:win']) {
+    assert.match(pkg.scripts[name], /^node tools\/dist\.js (mac|win)$/, `${name} must go through tools/dist.js`);
+  }
+  const dist = fs2.readFileSync(path.join(__dirname, '..', 'tools', 'dist.js'), 'utf8');
+  assert.match(dist, /config: signing\.overlay\(base\)/, 'the overlay has to actually be passed');
+  assert.match(dist, /process\.exit\(1\)/, 'a failed build must not exit 0');
 });
 
 test('Windows: Azure Artifact Signing needs all three of its settings', () => {
   const part = { AZURE_CODE_SIGNING_ACCOUNT: 'halyra', AZURE_CERT_PROFILE: 'halyra-public' };
-  assert.deepEqual(signing.overlay(base, part), {}, 'two out of three is not configured');
+  assert.ok(!signing.overlay(base, part).win, 'two out of three is not configured');
   const env = { ...part, AZURE_SIGN_ENDPOINT: 'https://weu.codesigning.azure.net', WIN_PUBLISHER_NAME: 'Halyra' };
   const c = resolve(env);
   assert.deepEqual(c.win.azureSignOptions, {
@@ -73,7 +92,7 @@ test('Windows: Azure is used ahead of a local certificate if both are set', () =
 });
 
 test('macOS: the team id turns on the hardened runtime and drops identity: null', () => {
-  assert.equal(base.mac.identity, null, 'the base config says do not sign');
+  assert.ok(!('identity' in base.mac), 'identity is decided by the overlay, not the base');
   const c = resolve({ APPLE_TEAM_ID: 'ABCDE12345' });
   assert.ok(!('identity' in c.mac), 'identity: null would stop electron-builder looking for the certificate');
   assert.equal(c.mac.hardenedRuntime, true, 'notarization requires it');

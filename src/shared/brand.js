@@ -1,5 +1,5 @@
 // Single place for the product's identity. Change the name here (and in
-// package.json "productName", build/electron-builder.base.json "appId") to rebrand the whole app.
+// package.json "productName"/"build.appId") to rebrand the whole app.
 'use strict';
 
 const BRAND = {
