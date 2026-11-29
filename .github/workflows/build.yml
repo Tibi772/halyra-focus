@@ -37,6 +37,12 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # Whether a signing identity exists at all. Kept as flags so the steps
+      # below never have to reach into secrets from an `if`.
+      HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' }}
+      HAS_ASC_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+      HAS_AZURE: ${{ secrets.AZURE_CODE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,14 +50,59 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
 
+      # Notarization credentials arrive as a secret but have to be a file on
+      # disk: that is the only form the Apple tooling takes.
+      - name: Stage the App Store Connect key (macOS, only if set)
+        if: runner.os == 'macOS' && env.HAS_ASC_KEY == 'true'
+        run: |
+          printf '%s' "${{ secrets.APPLE_API_KEY_P8 }}" | base64 --decode > "$RUNNER_TEMP/asc.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+
+      - name: Install the Azure signing module (Windows, only if set)
+        if: runner.os == 'Windows' && env.HAS_AZURE == 'true'
+        shell: pwsh
+        run: Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -AllowClobber -Scope CurrentUser
+
+      # Every signing variable below is empty until the secrets exist, and
+      # build/signing.js treats empty as "unsigned" — so this is the same build
+      # command whether or not there is a certificate to sign with.
       - name: Build macOS installer
         if: runner.os == 'macOS'
         run: npm run dist:mac
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ env.HAS_APPLE }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ secrets.APPLE_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       - name: Build Windows installer
         if: runner.os == 'Windows'
         run: npm run dist:win
+        env:
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.AZURE_CODE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WIN_PUBLISHER_NAME: ${{ secrets.WIN_PUBLISHER_NAME }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      # Says in the log what the installer actually got, so a release is never
+      # assumed to be signed because the secrets were added at some point.
+      - name: Report what was signed
+        continue-on-error: true
+        shell: bash
+        run: |
+          node -e "console.log('signing:', require('./build/signing.js').describe())"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            codesign -dv --verbose=2 "dist/mac-universal/Halyra Focus.app" 2>&1 | sed -n 's/^Authority=/  authority: /p;s/^Signature=/  signature: /p' || true
+            spctl -a -vvv -t install "dist/mac-universal/Halyra Focus.app" 2>&1 || true
+          else
+            powershell -NoProfile -Command "(Get-AuthenticodeSignature 'dist\\HalyraFocus-Setup.exe') | Format-List Status, SignerCertificate" || true
+          fi
 
       # The tab check needs "Halyra Focus may control Google Chrome" (macOS asks the
       # user once). On the CI machine nobody can click Allow, so pre-approve it.
@@ -123,6 +174,13 @@ jobs:
           pattern: installers-*
           path: out
           merge-multiple: true
+      # Hashes of what was actually built, published with it. Until there is a
+      # certificate this is the only way for someone to tell that the file they
+      # downloaded is the file that came out of this build, and it stays useful
+      # afterwards.
+      - name: Checksums
+        run: node tools/checksums.js out
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,14 +188,25 @@ jobs:
         run: |
           V="v$(node -p "require('./package.json').version")"
           ls -la out
-          cat > notes.md <<NOTES
+          {
+            cat <<'NOTES'
           **Halyra Focus** — free app & website blocker for Mac and Windows.
 
           - **Mac (Apple Silicon + Intel, macOS 12+):** HalyraFocus-mac.dmg
           - **Windows 10/11 (64-bit):** HalyraFocus-Setup.exe
 
           First launch — macOS: System Settings → Privacy & Security → *Open Anyway*. Windows: *More info* → *Run anyway*.
+
+          **Check your download** (optional). Compare the hash of the file you got:
+
+          - macOS / Linux: `shasum -a 256 HalyraFocus-mac.dmg`
+          - Windows: `Get-FileHash .\HalyraFocus-Setup.exe`
+
+          ```
           NOTES
-          gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --title "Halyra Focus $V" --notes-file notes.md --latest
+            cat out/SHA256SUMS.txt
+            printf '```\n'
+          } > notes.md
+          gh release view "$V" >/dev/null 2>&1 && gh release edit "$V" --notes-file notes.md || gh release create "$V" --title "Halyra Focus $V" --notes-file notes.md --latest
           gh release upload "$V" out/* --clobber
           gh release edit "$V" --latest --draft=false

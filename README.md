@@ -53,13 +53,15 @@ build/          icons, ad-hoc signing hook, NSIS uninstall hook
 
 ## Release
 
-Every push to `main` runs **Build, test & release**: it builds `HalyraFocus-mac.dmg` (universal) and `HalyraFocus-Setup.exe`, runs the end-to-end self-test of the packaged app on real macOS and Windows runners (`--selftest`: UI, themes, app blocking, website blocking through the helper incl. DNS and connection checks, locked mode, helper removal — screenshots and `results.json` are uploaded as artifacts), and publishes the installers as release `v<version>` (bump `version` in `package.json` for a new release). The website links to `releases/latest/download/…`, so it always serves the newest build.
+Every push to `main` runs **Build, test & release**: it builds `HalyraFocus-mac.dmg` (universal) and `HalyraFocus-Setup.exe`, runs the end-to-end self-test of the packaged app on real macOS and Windows runners (`--selftest`: UI, themes, app blocking, website blocking through the helper incl. DNS and connection checks, locked mode, helper removal — screenshots and `results.json` are uploaded as artifacts), and publishes the installers as release `v<version>` (bump `version` in `package.json` for a new release; the packaging config lives in `build/electron-builder.base.json`, merged with the signing overlay by `electron-builder.config.js`). The website links to `releases/latest/download/…`, so it always serves the newest build.
 
 The website is built and pushed to the `gh-pages` branch on every push to `main` (GitHub Pages serves that branch). For a custom domain set `"domain"` in `website-src/site.config.json` and add it under Settings → Pages.
 
 ### Code signing
 
-Builds are unsigned (macOS builds are ad-hoc signed so they run on Apple Silicon). Users see a one-time Gatekeeper / SmartScreen prompt. To sign: join the Apple Developer Program, add `CSC_LINK`/`CSC_KEY_PASSWORD` (+ notarization credentials) as repository secrets, and remove `"identity": null` from `package.json`. For Windows, add a code-signing certificate the same way.
+Builds are unsigned (macOS builds are ad-hoc signed so they run on Apple Silicon). Users see a one-time Gatekeeper / SmartScreen prompt, and every release carries `SHA256SUMS.txt` so a download can be checked against the build that produced it.
+
+The build is ready to sign: `build/signing.js` reads the credentials from the environment, so adding repository secrets is the whole change — no code edit. With nothing set, the resolved config is identical to the unsigned one (`test/signing.test.js` asserts exactly that). Windows takes either Azure Artifact Signing (`AZURE_*`, signs in CI) or a certificate from the machine's store (`WIN_CERT_SHA1`, for the cloud certificates sold to individuals, which need a local build); macOS turns on with `APPLE_TEAM_ID` and notarizes once the App Store Connect key is there. Which certificate to buy, what it costs and which secret goes where: [docs/ALAIRAS.md](docs/ALAIRAS.md).
 
 ## License
 
