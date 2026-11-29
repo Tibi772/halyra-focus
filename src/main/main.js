@@ -617,10 +617,19 @@ async function enforceApps(ev) {
   // "Only these sites": browsers we cannot filter tab by tab are closed while it is on.
   if (ev.blocking && ev.allow && ev.allow.length && platform.unfilterableBrowsers) apps = [...apps, ...platform.unfilterableBrowsers()];
   const hd = getHider();
-  if (!apps.length) { if (hd && hiddenPids.size) { hiddenPids = new Map(); hd.set([]); } return; }
+  // "Only these apps" turns the question round: instead of a list of what to
+  // block, a list of what may stay. Anything else on screen is treated exactly
+  // like a blocked app would be.
+  const allowList = platform.findNotAllowed ? engine.enforced(ev).allowApps : null;
+  if (!apps.length && !allowList) { if (hd && hiddenPids.size) { hiddenPids = new Map(); hd.set([]); } return; }
   appCheckBusy = true;
   try {
-    const hits = await platform.findBlocked(apps);
+    const named = apps.length ? await platform.findBlocked(apps) : [];
+    const extra = allowList
+      ? (await platform.findNotAllowed(allowList)).map((x) => ({ pid: x.pid, app: { name: x.name, mac: [], win: [] } }))
+      : [];
+    const byPid = new Map([...named, ...extra].map((h) => [h.pid, h]));
+    const hits = [...byPid.values()];
     // Chat apps (or all apps, by choice) are hidden instead of quit, so nothing is lost.
     const tools = new Set(TAMPER_TOOLS.map((a) => a.name));
     const act = (h) => (hd && !tools.has(h.app.name) ? platform.appAction(h.app, config.settings.appAction) : 'close');

@@ -93,6 +93,11 @@ function evaluate(config, nowMs, { usage } = {}) {
   const allow = new Set();
   let allowOnly = false;
   const apps = new Map();
+  // "Only these apps": the other way round from a block list. Naming what you
+  // block leaves everything you install next week open; naming what you allow
+  // does not. Collected separately because it is a different question.
+  const allowApps = new Map();
+  let appsAllowOnly = false;
   const keywords = new Set();
   let safe = false;
   for (const list of config.lists || []) {
@@ -110,16 +115,18 @@ function evaluate(config, nowMs, { usage } = {}) {
       }
       for (const p of list.paths || []) paths.add(p);
     }
+    const into = list.appAllow ? allowApps : apps;
+    if (list.appAllow && (list.apps || []).length) appsAllowOnly = true;
     for (const app of list.apps || []) {
       const k = appKey(app);
       if (!k) continue;
-      const prev = apps.get(k);
+      const prev = into.get(k);
       if (prev) {
         prev.mac = [...new Set([...(prev.mac || []), ...(app.mac || [])])];
         prev.win = [...new Set([...(prev.win || []), ...(app.win || [])])];
         prev.android = [...new Set([...(prev.android || []), ...(app.android || [])])];
       } else {
-        apps.set(k, { name: app.name, mac: [...(app.mac || [])], win: [...(app.win || [])], android: [...(app.android || [])] });
+        into.set(k, { name: app.name, mac: [...(app.mac || [])], win: [...(app.win || [])], android: [...(app.android || [])] });
       }
     }
   }
@@ -134,6 +141,7 @@ function evaluate(config, nowMs, { usage } = {}) {
     paths: [...paths].sort(),
     allow: allowOnly ? [...allow].sort() : null,
     apps: [...apps.values()],
+    allowApps: appsAllowOnly ? [...allowApps.values()] : null,
     keywords: [...keywords].sort(),
     safe,
     endsAt,
@@ -213,8 +221,12 @@ function enforced(ev) {
   const paths = [...new Set([...(on ? ev.paths || [] : []), ...st.paths])].sort();
   const keywords = [...new Set([...(on ? ev.keywords || [] : []), ...st.keywords])].sort();
   const allow = on && ev.allow && ev.allow.length ? ev.allow : null;
+  // The allowlist only bites while a block is actually running: a standing
+  // shield that quietly closed every app you did not list would be a trap.
+  const allowApps = on && ev.allowApps && ev.allowApps.length ? ev.allowApps : null;
   return {
     any: on || st.any,
+    allowApps,
     sites, paths, keywords, allow,
     apps: [...apps.values()],
     safe: Boolean((on && ev.safe) || st.safe),

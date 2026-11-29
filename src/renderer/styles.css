@@ -829,3 +829,6 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 .mode-opt:hover { border-color: var(--border-2); }
 .mode-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
 .mode-opt b { font-size: 14px; font-weight: 600; }
+
+.note-box.warn { border-color: color-mix(in srgb, #f0b429 40%, var(--border)); background: color-mix(in srgb, #f0b429 9%, transparent); }
+.note-box.warn svg { color: #f0b429; }

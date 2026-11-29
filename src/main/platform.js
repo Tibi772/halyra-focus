@@ -42,7 +42,7 @@ const WIN_DEEP = `$ErrorActionPreference='SilentlyContinue'
 Get-Process | ForEach-Object {
   $p=$null; $o=$null
   try { $p=$_.MainModule.FileName; $o=$_.MainModule.FileVersionInfo.OriginalFilename } catch {}
-  [pscustomobject]@{ Id=$_.Id; Name=$_.ProcessName; Path=$p; Orig=$o }
+  [pscustomobject]@{ Id=$_.Id; Name=$_.ProcessName; Path=$p; Orig=$o; Win=[bool]$_.MainWindowHandle.ToInt64() }
 } | ConvertTo-Json -Compress`;
 const deep = { at: 0, byPid: new Map(), running: false };
 const DEEP_EVERY = 20000;
@@ -72,7 +72,7 @@ async function listProcesses() {
     if (!deep.byPid.size) return fast;
     return fast.map((p) => {
       const d = deep.byPid.get(p.pid);
-      return d ? { ...p, orig: d.orig, path: d.path } : p;
+      return d ? { ...p, orig: d.orig, path: d.path, window: d.window } : p;
     });
   }
   return [];
@@ -83,6 +83,20 @@ async function findBlocked(apps) {
   if (!apps.length) return [];
   const procs = await listProcesses();
   return IS_MAC ? proc.matchMac(procs, apps, selfInfo()) : proc.matchWin(procs, apps, selfInfo());
+}
+
+/**
+ * The reverse of findBlocked: everything running that is NOT on the allowed
+ * list. On Windows this needs the deep scan, because the fast list cannot tell
+ * a program you can see from a service you cannot — and closing a service
+ * because it was not on someone's allowlist would be its own disaster. If the
+ * deep scan has not run yet, nothing is reported rather than everything.
+ */
+async function findNotAllowed(allowed) {
+  const procs = await listProcesses();
+  if (IS_MAC) return proc.matchAllowOnly(procs, allowed, { ...selfInfo(), mac: true });
+  if (!deep.byPid.size) return [];
+  return proc.matchAllowOnly(procs.filter((p) => deep.byPid.has(p.pid)), allowed, selfInfo());
 }
 
 // ---------------------------------------------------------------- browser page (for daily limits)
@@ -411,7 +425,7 @@ async function uninstallHelper(prompt, { nonInteractive = false } = {}) {
 
 module.exports = {
   IS_MAC, IS_WIN, findBlocked, activeWebPage, kill, listInstalledApps, appFromPath,
-  helperInstalled, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
+  findNotAllowed, helperInstalled, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
   createBrowserGuard, startBlockServer, unfilterableBrowsers, openAutomationSettings, handlers,
   makeHider: (onHidden) => new hider.Hider(onHidden), appAction: hider.actionFor,
 };

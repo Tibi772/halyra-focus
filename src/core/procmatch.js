@@ -108,6 +108,54 @@ const TAMPER_TOOLS = [
   { name: 'Terminal', mac: ['Terminal', 'iTerm', 'Warp', 'Ghostty'], win: [] },
 ];
 
+/**
+ * The other way round: everything that is NOT on the list.
+ *
+ * "Block the apps I name" leaves every app you install next week wide open,
+ * which is the loophole people complain about most. This answers "allow only
+ * the apps I name" instead, and it has to be careful, because getting it wrong
+ * means closing something the person needed:
+ *
+ *  - only processes the person can actually see are touched. A background
+ *    service has no window and is none of our business.
+ *  - the protected system lists still apply, and so does Halyra itself.
+ *  - anything that matches the allowed apps by any of its names, its real file
+ *    or the publisher's name for it, stays.
+ */
+function matchAllowOnly(procs, allowed, { selfExe = '', selfPath = '', mac = false } = {}) {
+  const self = String(selfExe).toLowerCase();
+  const selfDir = String(selfPath).toLowerCase();
+  const names = new Set();
+  for (const a of allowed || []) {
+    for (const n of (mac ? a.mac : a.win) || []) names.add(String(n).toLowerCase());
+    if (a.name) names.add(String(a.name).toLowerCase());
+  }
+  const hits = [];
+  for (const p of procs) {
+    if (!p || p.window === false) continue;      // not something on screen
+    if (mac) {
+      const lower = String(p.path || '').toLowerCase();
+      if (!lower.includes('/contents/macos/')) continue;   // not a windowed app bundle
+      if (selfDir && lower.startsWith(selfDir)) continue;
+      if (MAC_PROTECTED.some((x) => p.path.includes(x))) continue;
+      const bundle = (/\/([^/]+)\.app\//.exec(lower) || [])[1] || '';
+      const binary = lower.split('/').pop();
+      if (names.has(bundle) || names.has(binary)) continue;
+      hits.push({ pid: p.pid, name: bundle || binary });
+    } else {
+      const exe = String(p.exe || '').toLowerCase();
+      const orig = String(p.orig || '').toLowerCase();
+      const fromPath = p.path ? String(p.path).replace(/\\/g, '/').split('/').pop().toLowerCase() : '';
+      if (!exe && !orig && !fromPath) continue;
+      if (WIN_PROTECTED.has(exe) || (orig && WIN_PROTECTED.has(orig)) || (fromPath && WIN_PROTECTED.has(fromPath))) continue;
+      if (self && (exe === self || orig === self || fromPath === self)) continue;
+      if (names.has(exe) || (orig && names.has(orig)) || (fromPath && names.has(fromPath))) continue;
+      hits.push({ pid: p.pid, name: (p.exe || fromPath || orig).replace(/\.exe$/i, '') });
+    }
+  }
+  return hits;
+}
+
 /** Windows: output of the PowerShell deep scan -> [{pid, exe, orig, path}] */
 function parseWinDeep(text) {
   let rows;
@@ -122,9 +170,10 @@ function parseWinDeep(text) {
       exe: r.Name ? `${r.Name}.exe` : '',
       orig: r.Orig || '',
       path: r.Path || '',
+      window: Boolean(r.Win),
     });
   }
   return out;
 }
 
-module.exports = { parseMacPs, parseTasklist, parseCsvLine, parseWinDeep, matchMac, matchWin, TAMPER_TOOLS };
+module.exports = { parseMacPs, parseTasklist, parseCsvLine, parseWinDeep, matchMac, matchWin, matchAllowOnly, TAMPER_TOOLS };

@@ -108,3 +108,26 @@ test('local block page server', async () => {
   assert.equal((await get(`http://127.0.0.1:${s.port}/app.js`)).status, 404);
   s.close();
 });
+
+test('"only these apps" is a list of what may stay, and only while blocking', () => {
+  const engine = require('../src/core/engine');
+  const now = Date.now();
+  const work = { id: 'w', name: 'Work', emoji: '💼', sites: [], paths: [], apps: [{ name: 'Code', mac: ['Code'], win: ['Code.exe'] }], appAllow: true };
+  const cfg = { lists: [work], schedules: [], limits: [], skips: {}, settings: {}, session: null };
+
+  // nothing running: the allowlist must not bite
+  const idle = engine.evaluate(cfg, now, {});
+  assert.equal(engine.enforced(idle).allowApps, null, 'an allowlist outside a block would be a trap');
+
+  cfg.session = { listIds: ['w'], startedAt: now, endsAt: now + 60000, mode: 'flexible' };
+  const live = engine.evaluate(cfg, now, {});
+  assert.equal(live.allowApps.length, 1);
+  assert.equal(live.allowApps[0].name, 'Code');
+  // and an allowlist's own apps are not also a block list
+  assert.equal(live.apps.length, 0);
+  assert.equal(engine.enforced(live).allowApps.length, 1);
+
+  // an empty allow list means nothing, not "close everything"
+  work.apps = [];
+  assert.equal(engine.evaluate(cfg, now, {}).allowApps, null);
+});

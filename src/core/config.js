@@ -173,6 +173,9 @@ function sanitizeLists(lists) {
       // Parts of sites ("youtube.com/shorts") and "only these sites" lists.
       paths: [...new Set((Array.isArray(l.paths) ? l.paths.slice(0, 300) : []).map(normalizePathRule).filter(Boolean))],
       allowOnly: l.allowOnly === true,
+      // "Only these apps": the apps on this list are the ones that may stay,
+      // and everything else on screen is treated as blocked while it runs.
+      appAllow: l.appAllow === true,
       // Standing lists: "always" = blocked around the clock; "earn" = blocked until
       // you spend minutes earned by focusing. Not both.
       always: l.always === true && l.earn !== true,

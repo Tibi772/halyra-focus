@@ -25,9 +25,9 @@ test('a renamed app does not escape the block', () => {
 });
 
 test('the deep Windows scan is parsed, and bad output is ignored', () => {
-  const rows = procmatch.parseWinDeep('[{"Id":5,"Name":"game","Path":"C:\\\\x\\\\game.exe","Orig":"Discord.exe"}]');
-  assert.deepEqual(rows, [{ pid: 5, exe: 'game.exe', orig: 'Discord.exe', path: 'C:\\x\\game.exe' }]);
-  assert.deepEqual(procmatch.parseWinDeep('{"Id":7,"Name":"a","Path":null,"Orig":null}'), [{ pid: 7, exe: 'a.exe', orig: '', path: '' }]);
+  const rows = procmatch.parseWinDeep('[{"Id":5,"Name":"game","Path":"C:\\\\x\\\\game.exe","Orig":"Discord.exe","Win":true}]');
+  assert.deepEqual(rows, [{ pid: 5, exe: 'game.exe', orig: 'Discord.exe', path: 'C:\\x\\game.exe', window: true }]);
+  assert.deepEqual(procmatch.parseWinDeep('{"Id":7,"Name":"a","Path":null,"Orig":null}'), [{ pid: 7, exe: 'a.exe', orig: '', path: '', window: false }]);
   assert.deepEqual(procmatch.parseWinDeep('not json'), []);
   assert.deepEqual(procmatch.parseWinDeep(''), []);
 });
@@ -43,4 +43,32 @@ test('process identity is re-checked, not trusted from a stale cache', () => {
   // but a protected system process is never touched, whatever it claims to be
   const fake = [{ pid: 32, exe: 'explorer.exe', orig: 'Discord.exe' }];
   assert.equal(procmatch.matchWin(fake, apps, { selfExe: '' }).length, 0);
+});
+
+test('"only these apps" closes what is not listed, and nothing it should not', () => {
+  const allowed = [
+    { name: 'Code', mac: ['Code'], win: ['Code.exe'] },
+    { name: 'Chrome', mac: ['Google Chrome'], win: ['chrome.exe'] },
+  ];
+  const win = procmatch.matchAllowOnly([
+    { pid: 1, exe: 'Code.exe', window: true },
+    { pid: 2, exe: 'steam.exe', window: true },
+    { pid: 3, exe: 'explorer.exe', window: true },       // protected: the desktop itself
+    { pid: 4, exe: 'svchost.exe', window: false },        // no window: a service, none of our business
+    { pid: 5, exe: 'game.exe', orig: 'chrome.exe', window: true }, // a renamed copy of something allowed
+    { pid: 6, exe: 'Halyra Focus.exe', window: true },
+  ], allowed, { selfExe: 'Halyra Focus.exe' });
+  assert.deepEqual(win.map((h) => h.pid), [2]);
+  assert.equal(win[0].name, 'steam');
+
+  const mac = procmatch.matchAllowOnly([
+    { pid: 11, path: '/Applications/Code.app/Contents/MacOS/Electron' },
+    { pid: 12, path: '/Applications/Steam.app/Contents/MacOS/steam_osx' },
+    { pid: 13, path: '/usr/sbin/cupsd' },                 // not an app bundle
+    { pid: 14, path: '/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder' },
+  ], allowed, { mac: true });
+  assert.deepEqual(mac.map((h) => h.pid), [12]);
+
+  // An empty allowlist must not be read as "close everything that moves".
+  assert.deepEqual(procmatch.matchAllowOnly([], allowed, {}), []);
 });
