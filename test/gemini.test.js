@@ -80,3 +80,18 @@ test('an empty or blocked answer does not throw', () => {
   assert.equal(g.fromGemini({ promptFeedback: { blockReason: 'SAFETY' } }).blocked, true);
   assert.equal(g.fromGemini({ candidates: [{ content: { parts: [{ text: 'x' }] }, finishReason: 'MAX_TOKENS' }] }).stop_reason, 'max_tokens');
 });
+
+test('an AI that is not set up on the server does not read as "try again"', () => {
+  // 404 means the function was never deployed, 503 that it is deployed with no
+  // key. Both are "not set up yet" - and until the key is set, that is what
+  // every user tapping the AI would otherwise be told to retry forever.
+  const i18n = require('../src/shared/i18n');
+  const ai = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'main', 'ai.js'), 'utf8');
+  assert.match(ai, /\(res\.status === 404 \|\| res\.status === 503\) && transport\.kind === 'proxy' \? 'noProxy'/);
+  for (const lang of ['en', 'hu']) {
+    const msg = i18n.make(lang)('chat.err.noProxy');
+    assert.ok(msg && !msg.startsWith('chat.err'), `${lang}: no message for an unconfigured AI`);
+    // It has to say what still works, or it is just a dead end.
+    assert.match(msg, /AI Studio/, `${lang}: does not mention the key that works today`);
+  }
+});

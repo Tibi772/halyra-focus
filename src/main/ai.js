@@ -130,7 +130,11 @@ async function callMessages(transport, body, timeoutMs = 60000) {
       err.status = res.status;
       err.code = res.status === 401 || res.status === 403 ? (transport.kind === 'proxy' ? 'aiAuth' : 'invalidKey')
         : res.status === 429 ? (data && (data.code === 'quota' || data.code === 'quotaFree') ? data.code : 'rateLimit')
-          : res.status === 404 && transport.kind === 'proxy' ? 'noProxy' : 'apiError';
+          // 404 means the function was never deployed; 503 means it is there
+          // but has no key to use. Both are "the AI is not set up yet", and
+          // neither is worth asking somebody to try again - which is what
+          // apiError tells them to do.
+          : (res.status === 404 || res.status === 503) && transport.kind === 'proxy' ? 'noProxy' : 'apiError';
       throw err;
     }
     return gem.fromGemini(data);
