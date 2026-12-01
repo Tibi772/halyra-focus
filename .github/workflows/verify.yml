@@ -27,6 +27,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The account backend, checked from outside with nothing but the public key
+  # the app itself ships. Read-only on purpose: proving that signing up works
+  # by signing up would mean leaving real accounts behind on every run.
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signing up works without waiting for an email
+        run: |
+          URL=$(node -p "require('./src/shared/cloud.json').url")
+          KEY=$(node -p "require('./src/shared/cloud.json').anonKey")
+          curl -fsS "$URL/auth/v1/settings" -H "apikey: $KEY" -o settings.json
+          cat settings.json
+          node -e '
+            const s = require("./settings.json");
+            const bad = [];
+            // With email confirmation on, a new account cannot sign in until a
+            // link is clicked - and the app has nowhere to say so. This is the
+            // setting that decides whether registration works at all.
+            if (s.mailer_autoconfirm !== true) bad.push("email confirmation is ON: new accounts cannot sign in until they click a link");
+            if (s.disable_signup === true) bad.push("sign-up is disabled: nobody can make an account");
+            if (bad.length) { console.error("::error::" + bad.join(" | ")); process.exit(1); }
+            console.log("sign-up is open and accounts are usable at once");
+          '
+      - name: Nothing is readable without signing in
+        run: |
+          URL=$(node -p "require('./src/shared/cloud.json').url")
+          KEY=$(node -p "require('./src/shared/cloud.json').anonKey")
+          # The publishable key is in every copy of the app, so it is public by
+          # design. What must hold is that it opens nothing on its own.
+          code=$(curl -s -o body.txt -w '%{http_code}' "$URL/rest/v1/halyra_sync?select=*&limit=1" -H "apikey: $KEY")
+          body=$(cat body.txt)
+          echo "status $code: $body"
+          if [ "$code" = "200" ] && [ "$body" != "[]" ]; then
+            echo "::error::the public key can read other people's rows"
+            exit 1
+          fi
+      - name: The AI endpoint is deployed and refuses anonymous callers
+        run: |
+          URL=$(node -p "require('./src/shared/cloud.json').url")
+          KEY=$(node -p "require('./src/shared/cloud.json').anonKey")
+          code=$(curl -s -o body.txt -w '%{http_code}' -X POST "$URL/functions/v1/halyra-ai" -H "apikey: $KEY" -H 'content-type: application/json' -d '{}')
+          echo "status $code: $(cat body.txt)"
+          # 404 would mean it was never deployed; 2xx would mean it answers to
+          # anyone, which would put the AI quota on whoever asked first.
+          if [ "$code" = "404" ]; then echo "::error::the AI function is not deployed"; exit 1; fi
+          if [ "$code" -lt 400 ]; then echo "::error::the AI function answers callers who are not signed in"; exit 1; fi
+
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 20

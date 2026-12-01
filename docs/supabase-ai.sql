@@ -23,6 +23,17 @@ create policy "own usage" on public.halyra_ai_usage for select to authenticated 
 drop policy if exists "own plan" on public.halyra_plans;
 create policy "own plan" on public.halyra_plans for select to authenticated using ((select auth.uid()) = user_id);
 
+-- Supabase grants every role in `public` full access to a new table by
+-- default, so a table is not private until that is taken back - RLS filters
+-- rows for select/insert/update/delete, but TRUNCATE ignores it entirely. The
+-- app never reads these two tables directly anyway: the quota is counted by
+-- the function below, which runs as its owner, and plans are written with the
+-- service key. So nobody gets anything here beyond reading their own row.
+revoke all on public.halyra_ai_usage from anon, authenticated;
+revoke all on public.halyra_plans from anon, authenticated;
+grant select on public.halyra_ai_usage to authenticated;
+grant select on public.halyra_plans to authenticated;
+
 -- Counts one message; refuses when the allowance is used up.
 -- Pro: free_limit is ignored, pro_limit per day. Free: free_limit per calendar month.
 create or replace function public.halyra_ai_bump(uid uuid, free_limit integer, pro_limit integer)
