@@ -20,7 +20,7 @@ No account needed (optional email account syncs all devices). No tracking. MIT l
 
 ## How blocking works
 
-**Apps.** While a block is active the app lists running processes every ~2 s (`ps` on macOS, `tasklist` on Windows) and terminates the ones on your lists. macOS apps are matched by bundle name (`/Discord.app/`), Windows apps by executable (`Discord.exe`). System processes and the app itself are never touched.
+**Apps.** While a block is active the app watches for applications starting and deals with a blocked one the moment it opens, rather than whenever the next sweep comes round: `NSWorkspace` launch notifications on macOS, and on Windows either the kernel's process-start trace (if the app happens to be running elevated) or WMI creation events. On top of that it still sweeps every ~2 s (`ps` on macOS, `tasklist` on Windows) and terminates anything on your lists. The sweep is the authority and the watcher only an accelerator: it is what catches a renamed executable, an app that was already running, and anything the watcher missed, so a watcher that cannot start on a given machine costs a second or two and nothing else. The subscription exists only while something is actually being blocked. macOS apps are matched by bundle name (`/Discord.app/`), Windows apps by executable (`Discord.exe`). System processes and the app itself are never touched.
 
 **Websites.** A tiny helper is installed once with an admin prompt:
 

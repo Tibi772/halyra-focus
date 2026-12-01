@@ -2,7 +2,7 @@
 // Everything that touches the operating system: finding and closing blocked
 // apps, listing installed apps, and the one-time privileged helper that keeps
 // the hosts file in sync for website blocking.
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -507,7 +507,7 @@ async function uninstallHelper(prompt, { nonInteractive = false } = {}) {
 
 module.exports = {
   IS_MAC, IS_WIN, findBlocked, activeWebPage, kill, listInstalledApps, appFromPath,
-  findNotAllowed, helperInstalled, helperSecurity, helperScriptPath, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
+  findNotAllowed, spawnProcess: spawn, helperInstalled, helperSecurity, helperScriptPath, helperVersion, helperOutdated, writeRules, rollbackRules, verifyHosts, installHelper, uninstallHelper, rulesPath, hostsPath,
   createBrowserGuard, startBlockServer, unfilterableBrowsers, openAutomationSettings, handlers,
   makeHider: (onHidden) => new hider.Hider(onHidden), appAction: hider.actionFor,
 };

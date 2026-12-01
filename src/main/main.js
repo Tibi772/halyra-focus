@@ -15,6 +15,7 @@ const { expandHosts, normalizeSite } = require('../core/domains');
 const { PRESETS } = require('../core/presets');
 const { TAMPER_TOOLS } = require('../core/procmatch');
 const platform = require('./platform');
+const procwatch = require('./procwatch');
 const stylegen = require('../core/stylegen');
 const coach = require('../core/coach');
 const ai = require('./ai');
@@ -37,6 +38,20 @@ const ASSETS = path.join(__dirname, 'assets');
 const RENDERER = path.join(__dirname, '..', 'renderer');
 let startHidden = process.argv.includes('--hidden');
 const rendererLog = [];
+
+/**
+ * One line in the log, for the things worth knowing after the fact: an app
+ * that would not close, website rules that are not landing, a watcher that
+ * keeps dying. There were already three callers and no such function, so those
+ * three messages have been going nowhere - two of them inside a catch, which
+ * is exactly where a missing function is quietest.
+ *
+ * Declared rather than assigned, so it exists for anything set up while this
+ * module is still loading.
+ */
+function log(msg) {
+  console.log(`[halyra] ${msg}`);
+}
 
 let config;
 let stats;
@@ -530,6 +545,7 @@ function fullState() {
       insecure: !helperSecurity(now).ok,
       insecureWhy: helperSecurity(now).reason || null,
     },
+    watch: watcher.status(),
     browsers: guard ? guard.state() : null,
     stats: statsSummary(now),
     levels: levelState(now),
@@ -645,6 +661,51 @@ function appBlockedNotice(name, ev, action) {
   statsLib.addBlock(stats, now, name);
   statsDirty = statsSyncDirty = true;
   showOverlay(name, ev, action);
+}
+
+// Hearing that an app started is worth acting on at once, but a login or a
+// file association can start a dozen in the same instant, and each sweep lists
+// every process on the machine. So the events are collected for a moment and
+// answered with one sweep, and a sweep already under way is not interrupted -
+// enforceApps declines to run twice at once anyway, and the periodic sweep
+// would pick up anything either of them missed.
+const LAUNCH_SETTLE = 150;
+let launchTimer = null;
+const watcher = procwatch.createWatcher({
+  spawn: platform.spawnProcess,
+  platform: process.platform,
+  log,
+});
+
+function onAppLaunch() {
+  if (launchTimer) return;
+  launchTimer = setTimeout(() => {
+    launchTimer = null;
+    try {
+      const ev = evalNow(Date.now());
+      if (watchApps(ev)) enforceApps(ev);
+    } catch (e) { log(`launch sweep: ${e && e.message}`); }
+  }, LAUNCH_SETTLE);
+  if (launchTimer.unref) launchTimer.unref();
+}
+
+/**
+ * Is there anything about running applications to enforce right now? Decides
+ * whether the watcher runs at all: a standing subscription to every process
+ * start on the machine is not something to hold open while the app is idle.
+ * The conditions mirror the ones enforceApps acts on, so the watcher is
+ * listening exactly when a sweep would have something to do.
+ */
+function watchApps(ev) {
+  if (!ev || !ev.blocking) return false;
+  try {
+    const en = engine.enforced(ev);
+    if (en.allowApps) return true;
+    if (en.apps && en.apps.length) return true;
+    if (ev.mode === 'strict' && config.settings.strictBlocksTools) return true;
+    if (ev.allow && ev.allow.length && platform.unfilterableBrowsers) return true;
+  } catch (_) { /* fall through: the sweep is still running regardless */ }
+  return false;
 }
 
 async function enforceApps(ev) {
@@ -847,6 +908,9 @@ function tick() {
     statsDirty = true;
     notify(t('note.unblocked'), t('note.browserLag'));
   }
+  // Both calls are idempotent, so this is simply "watch while there is
+  // something to watch for" rather than a state machine of its own.
+  if (watchApps(ev)) watcher.start(onAppLaunch); else watcher.stop();
   if (tickCount % 2 === 0 || blockingChanged) enforceApps(ev);
   if (tickCount % (platform.IS_WIN ? 6 : 2) === 1) trackUsage(ev, now);
   if (tickCount % 15 === 0) syncNow();
@@ -1643,6 +1707,7 @@ function runSelftest() {
     browserState: () => (guard ? guard.state() : null),
     evaluate: () => evalNow(),
     blockCount: (name) => Object.values(stats.days).reduce((n, d) => n + (d.blocks[name] || 0), 0),
+    watchStatus: () => watcher.status(),
   };
   const watchdog = setTimeout(() => { console.error('[selftest] timed out'); app.exit(2); }, 10 * 60000);
   selftest(ctx).then((ok) => {
@@ -1671,6 +1736,9 @@ if (!app.requestSingleInstanceLock()) {
         if (platform.helperInstalled()) platform.writeRules([]);
       }
       if (guard) guard.stop();
+      // Let the process-start subscription go rather than leaving a stray
+      // PowerShell behind when the app is gone.
+      watcher.stop();
     } catch (_) { /* best effort */ }
   });
 }

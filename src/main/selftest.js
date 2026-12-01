@@ -184,6 +184,20 @@ module.exports = async function selftest(ctx) {
     log(`Connection to ${BLOCK_SITE}:443 fails while blocked`, !(await tryConnect(BLOCK_SITE, 443)));
     log('UI shows website blocking as active', await waitFor(() => js("!!document.querySelector('.okline')"), 20000));
 
+    // The launch watcher: this is the only place it can be tested at all,
+    // because it depends on a real machine answering - WMI on Windows, the
+    // window server on macOS. It only ever speeds blocking up, so a definite
+    // "not available here" is reported rather than failed; what would be a
+    // real problem is reaching neither state, which means it started and then
+    // sat there saying nothing.
+    if (ctx.watchStatus) {
+      const settled = await waitFor(() => { const w = ctx.watchStatus(); return Boolean(w.mode || w.unsupported); }, 30000, 500);
+      const w = ctx.watchStatus();
+      log('App launch watcher reaches a definite state while blocking', settled, JSON.stringify(w));
+      if (w.mode) log(`App launch watcher is watching (${w.mode})`, true);
+      else console.log(`[selftest] note  launch watcher not available here (${w.unsupported || 'silent'}); blocking falls back to the periodic sweep`);
+    }
+
     // ---------------------------------------------------------------- browser level
     if (br && isWin) {
       const key = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\URLBlocklist';
@@ -362,6 +376,11 @@ module.exports = async function selftest(ctx) {
     await shot('11-always-on');
     await ctx.setConfig({ lists: ctx.config().lists.filter((l) => l.id !== 'shield') });
     log('Removing the always-on list cleans the hosts file', await waitFor(() => !hostsHas(SHIELD_SITE) && !hostsHas('216.239.38.120'), 30000));
+    // Nothing is being blocked now, so the subscription to every process start
+    // on the machine must have been given back.
+    if (ctx.watchStatus) {
+      log('Launch watcher stops when nothing is being blocked', await waitFor(() => !ctx.watchStatus().running, 15000, 500), JSON.stringify(ctx.watchStatus()));
+    }
     if (isWin) {
       const edge = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge';
       log('SafeSearch browser policy is switched off again', await waitFor(async () => !(await bt.regDword(edge, 'ForceGoogleSafeSearch')), 20000, 1000));
