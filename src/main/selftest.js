@@ -334,12 +334,23 @@ module.exports = async function selftest(ctx) {
     const replied = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].some((b) => /\\d/.test(b.textContent))"), 20000, 500);
     log('Assistant opens and answers', chatOk && replied, await js("(document.querySelector('.chat-msgs') || {}).innerText || ''"));
     // It also has to act, not only answer: this is the whole feature now that
-    // nothing is asked of a server.
-    await js("(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = 'block example-selftest.com for 5 minutes'; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()");
-    // The tick is in the reply only when the tool actually reported success,
-    // so this is the command having been carried out, not merely understood.
-    const acted = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].some((b) => /example-selftest\\.com/.test(b.textContent) && /\u2705/.test(b.textContent))"), 20000, 500);
-    log('Assistant carries out a typed command', acted, await js("(document.querySelector('.chat-msgs') || {}).innerText.slice(-200) || ''"));
+    // nothing is asked of a server. Blocking a site and then taking it off
+    // again proves both directions and leaves the app exactly as it was -
+    // deliberately no minutes, because starting a session here would break
+    // every check below that expects nothing to be running.
+    const type = async (text) => {
+      await js(`(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()`);
+      // The tick appears only when the tool reported success, so this is the
+      // command having been carried out, not merely understood.
+      return waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].some((b) => /example-selftest\\.com/.test(b.textContent) && /\u2705/.test(b.textContent))"), 20000, 500);
+    };
+    const blocked = await type('block example-selftest.com');
+    const listed = await js("JSON.stringify([...document.querySelectorAll('.msg.ai .bubble')].map((b) => b.textContent).slice(-1))");
+    await js("(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = 'unblock example-selftest.com'; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()");
+    const undone = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].slice(-1).some((b) => /example-selftest\\.com/.test(b.textContent) && /\u2705/.test(b.textContent))"), 20000, 500);
+    log('Assistant carries out a typed command, and undoes it', blocked && undone, listed);
+    const running = await js("!!document.querySelector('.ring-grow svg')");
+    log('A typed block does not quietly start a session', !running);
     await shot('09-assistant');
     await js("(() => { const b = document.querySelector('.chat-back'); if (b) b.click(); return true; })()");
     await js("document.querySelectorAll('.nav-btn')[3].click(); true");
