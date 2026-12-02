@@ -196,6 +196,9 @@ __mods.coach = ${wrap('coach.js')};
     lbOff: async () => { S.settings.lbOn = false; S.rev++; return { ok: true, state: JSON.parse(JSON.stringify(S)) }; },
     browseApps: async () => [], installHelper: ok, uninstallHelper: ok, exportConfig: ok, importConfig: ok, openExternal: ok, quit: ok,
     onState: (cb) => { push = cb; return () => {}; }, onToast: () => () => {}, onNavigate: () => () => {}, onOpenUnlock: () => () => {}, onOverlay: () => () => {},
+    // Anything the renderer subscribes to has to exist here too, or the whole
+    // interface is a blank page and the preview is worse than useless.
+    onNotices: () => () => {}, onLevel: () => () => {}, onGrown: () => () => {},
   };
   // Same shape as Electron's contextBridge: a non-configurable global, so a stray
   // top-level 'const api' in app.js fails here too instead of only in the real app.

@@ -55,7 +55,6 @@ test('offline: understands common commands in English and Hungarian', () => {
   assert.equal(o.calls[0].name, 'block_sites');
   assert.deepEqual(o.calls[0].input.sites, ['tiktok.com']);
   assert.equal(A.parse('mennyit fókuszáltam ezen a héten?', 'hu').calls[0].name, 'get_stats');
-  assert.equal(A.parse('növessz fenyőt', 'hu').calls[0].input.item, 'pine');
   assert.equal(A.parse('what is the capital of France?', 'en').handled, false);
   assert.equal(A.parseMinutes(' fel ora '), 30);
   assert.equal(A.parseMinutes(' 1,5 ora '), 90);
@@ -91,8 +90,6 @@ test('tools: block sites, start, extend, lists, schedules, limits', async () => 
   assert.equal(r.ok, true);
   assert.equal(ctx.config().schedules.find((s) => s.name === 'Mornings').start, '09:00');
   assert.equal((await A.runTool(ctx, 'set_daily_limit', { list: 'Games', minutes: 45 })).ok, true);
-  assert.equal((await A.runTool(ctx, 'set_grow', { item: 'castle' })).ok, false, 'castle is locked at 0 h');
-  assert.equal((await A.runTool(ctx, 'set_grow', { item: 'pine' })).ok, true);
   const st = await A.runTool(ctx, 'get_status', {});
   assert.ok(st.blocking && st.lists.length >= 6);
   // Every name the parser can produce must be one runTool actually handles -

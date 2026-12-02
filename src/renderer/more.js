@@ -77,7 +77,6 @@ function seasonToggle() {
 
 // ------------------------------------------------------------------ levels & the 3D island
 
-const island = { inst: null, key: '' };
 
 function levelChip() {
   const L = S.levels;
@@ -87,69 +86,50 @@ function levelChip() {
     h('i', { class: 'lvl-mini' }, h('i', { style: { width: `${Math.round(L.pct * 100)}%` } })));
 }
 
-function islandData() {
-  const L = S.levels || { level: 1, pct: 0, gems: [] };
-  return { level: L.level, pct: L.pct, gems: L.gems, items: (S.stats && S.stats.garden && S.stats.garden.items) || [], season: seasonAmount() };
-}
-
 function gemIcon(g) {
   return h('span', { class: `gem-ic${g.got ? '' : ' locked'}`, style: { '--g': g.color } }, h('i'));
 }
 
+/**
+ * The window, in full.
+ *
+ * This replaces the 3D island, and not only because an island is somebody
+ * else's idea. The island was seven hundred lines of WebGL that had to be
+ * coaxed into looking right on three platforms and could fail outright on a
+ * machine with no GPU to speak of; the window is an SVG built from the same
+ * numbers, renders identically everywhere, costs nothing on a phone, and is
+ * the one thing in the app that is unarguably this person's own.
+ */
 function renderIsland() {
   const L = S.levels || { level: 1, xp: 0, into: 0, need: 60, pct: 0, title: '', gems: [] };
   const got = L.gems.filter((g) => g.got).length;
-  const tip = h('div', { class: 'isl-tip', hidden: true });
-  const canvas = h('canvas', { class: 'isl-canvas', 'aria-label': t('isl.canvas', { n: L.level, t: L.title }) });
-  const stage = h('div', { class: 'isl-stage' }, canvas, tip,
+  const pr = ROSETTE.progress(panes().length);
+  const stage = h('div', { class: 'rz-stage' },
+    h('div', { class: 'rz-window', html: rosetteArt() }),
     h('div', { class: 'isl-badge' },
       h('div', { class: 'isl-lvl' }, h('small', null, t('isl.level')), h('b', null, String(L.level))),
       h('div', null, h('div', { class: 'isl-title' }, L.title),
         h('div', { class: 'isl-xp' }, h('i', { style: { width: `${Math.round(L.pct * 100)}%` } })),
         h('div', { class: 'muted small' }, t('isl.toNext', { n: L.need - L.into, next: L.level + 1 })))),
-    h('div', { class: 'isl-gemcount' }, '💎 ', h('b', null, `${got}/${L.gems.length}`)));
-  // mount after it is in the document
-  requestAnimationFrame(() => mountIsland(canvas, tip));
-  const fallback = h('div', { class: 'isl-fallback' }, t('isl.no3d'));
+    h('div', { class: 'isl-gemcount' }, h('b', null, `${pr.panes}`), ' ', t('rz.panesShort')));
   return [
-    head(t('nav.island'), t('isl.title'), t('isl.sub'),
+    head(t('nav.island'), t('rz.title'), t('rz.sub'),
       (S.settings.hiddenNav || []).includes('ranks') ? null : h('button', { class: 'btn', onclick: () => go('ranks') }, icon('ranks'), t('nav.ranks'))),
-    h('div', { class: 'card isl-card' }, stage, fallback),
+    h('div', { class: 'card isl-card' }, stage),
     h('div', { class: 'grid g2', style: { marginTop: '16px' } },
       h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('isl.how'))),
+        h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.reading'))),
         h('ul', { class: 'isl-how' },
-          h('li', null, t('isl.how1')), h('li', null, t('isl.how2')), h('li', null, t('isl.how3')), h('li', null, t('isl.how4'))),
-        h('p', { class: 'muted small' }, t('isl.next', { title: L.nextTitle, n: L.nextBandAt }))),
+          h('li', null, t('rz.read1')), h('li', null, t('rz.read2')), h('li', null, t('rz.read3')), h('li', null, t('rz.read4'))),
+        h('p', { class: 'muted small' }, pr.full ? t('rz.full') : t('rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing }))),
       h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('isl.gems')), h('span', { class: 'muted small' }, `${got}/${L.gems.length}`)),
+        h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.lights')), h('span', { class: 'muted small' }, `${got}/${L.gems.length}`)),
         h('div', { class: 'gem-list' }, L.gems.map((g) => h('div', { class: `gem-row${g.got ? ' got' : ''}` }, gemIcon(g),
           h('div', null, h('b', null, g.name), h('small', null, g.desc))))))),
   ];
 }
 
-function mountIsland(canvas, tip) {
-  if (island.inst) { island.inst.destroy(); island.inst = null; }
-  if (!canvas.isConnected || !window.Island3D) return;
-  island.inst = window.Island3D.mount(canvas, islandData(), {
-    onHover: (g) => {
-      if (!g) { tip.hidden = true; return; }
-      tip.hidden = false;
-      tip.replaceChildren(h('b', null, g.name), h('span', null, g.got ? g.desc : `🔒 ${g.desc}`));
-    },
-    onPick: (g) => toast(`${g.got ? '💎' : '🔒'} ${g.name} — ${g.desc}`),
-  });
-  island.key = JSON.stringify([S.levels && S.levels.level, (islandData().items || []).length, seasonActive(), (S.levels && S.levels.gems || []).filter((g) => g.got).length]);
-  if (!island.inst) canvas.closest('.isl-card').classList.add('no3d');
-}
-
-/** Called on every state update while the island is visible. */
-function refreshIsland() {
-  if (!island.inst) return;
-  if (ui.view !== 'island' || !document.querySelector('.isl-canvas')) { island.inst.destroy(); island.inst = null; return; }
-  const key = JSON.stringify([S.levels && S.levels.level, (islandData().items || []).length, seasonActive(), (S.levels && S.levels.gems || []).filter((g) => g.got).length]);
-  if (key !== island.key) { island.key = key; island.inst.update(islandData()); }
-}
+function refreshIsland() { /* the window is plain markup: the usual re-render covers it */ }
 
 let lastCelebrated = 0;
 function celebrateLevel() {
@@ -158,7 +138,6 @@ function celebrateLevel() {
   lastCelebrated = ev.at;
   confetti();
   toast(`🎉 ${t('lvl.upTitle', { n: ev.level })} — ${S.levels ? S.levels.title : ''}`);
-  if (island.inst) island.inst.celebrate();
 }
 
 function confetti() {

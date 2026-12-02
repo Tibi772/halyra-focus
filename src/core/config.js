@@ -1,5 +1,4 @@
 'use strict';
-const GROW = require('../shared/grow');
 const crypto = require('crypto');
 const { PRESETS, PRESET_REV } = require('./presets');
 const { normalizeSite } = require('./domains');
@@ -61,7 +60,6 @@ function defaults(lang = 'en') {
       focusVolume: 0.5,
       soundAuto: true,
       growOn: true,
-      growItem: 'oak',
       growWither: true,
       earnRatio: 3,
       coolDownH: 0,
@@ -239,7 +237,6 @@ function sanitizeSettings(input, base) {
     focusVolume: Number.isFinite(Number(i.focusVolume)) ? Math.min(1, Math.max(0, Number(i.focusVolume))) : (b.focusVolume == null ? 0.5 : b.focusVolume),
     soundAuto: bool(i.soundAuto, b.soundAuto == null ? true : b.soundAuto),
     growOn: bool(i.growOn, b.growOn == null ? true : b.growOn),
-    growItem: GROW.BY_ID[i.growItem] ? i.growItem : (GROW.BY_ID[b.growItem] ? b.growItem : 'oak'),
     growWither: bool(i.growWither, b.growWither == null ? true : b.growWither),
     // Focus minutes per earned minute (3 → 30 min focus earns 10 min).
     earnRatio: [2, 3, 4, 6].includes(Number(i.earnRatio)) ? Number(i.earnRatio) : ([2, 3, 4, 6].includes(Number(b.earnRatio)) ? Number(b.earnRatio) : 3),
@@ -322,7 +319,6 @@ function normalizeLoaded(raw, lang) {
       listIds: Array.isArray(s.listIds) ? s.listIds.filter((x) => typeof x === 'string') : [],
       mode: MODES.includes(s.mode) ? s.mode : 'flexible',
       goal: typeof s.goal === 'string' ? s.goal.slice(0, 80) : '',
-      grow: typeof s.grow === 'string' && GROW.BY_ID[s.grow] ? s.grow : null,
       pomodoro: s.pomodoro && s.pomodoro.work > 0 ? { work: int(s.pomodoro.work, 1, 240, 25), brk: int(s.pomodoro.brk, 0, 120, 5), cycles: int(s.pomodoro.cycles, 1, 24, 4) } : null,
     }
     : null;

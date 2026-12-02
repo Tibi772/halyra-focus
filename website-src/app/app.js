@@ -25,7 +25,7 @@
       dlMac: 'Download for Mac', dlWin: 'Download for Windows', dlAndroid: 'Download for Android', needApp: 'Blocking happens on your computers and Android phones. Install the app there and sign in with the same account.',
       noData: 'No computer has synced yet. Open Halyra Focus on your computer → Settings → Account & sync, and sign in with this account.',
       tFocus: 'Focus', tLists: 'Lists', tSched: 'Schedules', tAcc: 'Account', tStats: 'Stats',
-      stToday: 'Focused today', stWeek: 'This week', stStreak: 'Day streak', stTotal: 'Total focus', stDevices: 'All your devices together ({n})', stForest: 'Your forest & city', stGrown: 'grown', stWithered: 'withered', stEmpty: 'Finish a focus session in the app and your first tree or building grows here.', stGrow: 'What grows during focus', stNone: 'Nothing', stLocked: '{h} h', stNoStats: 'No stats yet — they appear after your devices sync (every few minutes).', min: 'min', hrs: 'h',
+      stToday: 'Focused today', stWeek: 'This week', stStreak: 'Day streak', stTotal: 'Total focus', stDevices: 'All your devices together ({n})', stForest: 'Your rosette', stPanes: 'panes', stRings: 'rings whole', stNextRing: '{n} more panes and this ring is whole.', stEmpty: 'Finish a focus session and the first pane goes in.', stNoStats: 'No stats yet — they appear after your devices sync (every few minutes).', min: 'min', hrs: 'h',
       running: 'Focus is on', idle: 'Ready when you are', left: 'left', until: 'until {t}', onAll: 'Runs on all your signed-in computers.',
       dur: 'Duration', what: 'What to block', how: 'How strict', start: 'Start focus everywhere', extend: '+15 min', stop: 'Stop',
       lockedNote: 'This block is locked — it can be extended here, but not stopped early.',
@@ -337,13 +337,11 @@
     const d = row && row.data;
     if (!d) return focusView();
     const st = allStats();
-    const G = window.GROW;
+    const RZ = window.ROSETTE;
     const s = d.settings || {};
-    const cur = s.growOn === false ? null : (s.growItem || 'oak');
     const max = Math.max(30, ...st.week.map((x) => x.m));
     const dec = (x) => String(x);
     const fmt = (m) => (m >= 60 ? `${dec(Math.round(m / 6) / 10)} ${t('hrs')}` : `${m} ${t('min')}`);
-    const pick = (id) => act(() => change((x) => { x.settings = x.settings || {}; if (id) { x.settings.growOn = true; x.settings.growItem = id; } else x.settings.growOn = false; return true; }), t('saved'));
     return [
       h('h1', null, t('tStats')),
       st.devices ? h('p', { class: 'muted small', style: 'margin-top:-6px' }, t('stDevices', { n: st.devices })) : h('div', { class: 'note' }, t('stNoStats')),
@@ -354,17 +352,15 @@
         h('div', { class: 'card kpi' }, h('b', null, `${String(st.totalH)} ${t('hrs')}`), h('span', null, t('stTotal')))),
       h('div', { class: 'card' }, h('div', { class: 'bars' }, st.week.map((x, i) => h('div', { class: `bc${i === 6 ? ' today' : ''}` },
         h('small', null, x.m ? String(x.m) : ''), h('i', { style: `height:${Math.max(3, (x.m / max) * 110)}px` }), h('span', null, t('days')[x.wd]))))),
-      G ? h('div', { class: 'card forest' },
-        h('h2', null, t('stForest'), h('small', { class: 'muted' }, ` · ${st.grown} ${t('stGrown')} · ${st.withered} ${t('stWithered')}`)),
-        st.items.length ? h('div', { class: 'land', html: G.landscape(st.items, { wide: window.innerWidth > 720 }) }) : h('p', { class: 'muted small' }, t('stEmpty')),
-        h('div', { class: 'label' }, t('stGrow')),
-        h('div', { class: 'grow-row' },
-          G.CATALOG.filter((c) => !c.season || (new Date().getMonth() === 11) || cur === c.id).map((c) => {
-            const locked = c.unlockH > st.totalH;
-            return h('button', { class: `grow${cur === c.id ? ' on' : ''}`, disabled: locked || busy, title: c.name[lang] || c.name.en, onclick: () => pick(c.id) },
-              h('span', { html: G.draw(c.id, 1, { minutes: 60 }) }), h('small', null, locked ? t('stLocked', { h: c.unlockH }) : (c.name[lang] || c.name.en)));
-          }),
-          h('button', { class: `grow none${cur ? '' : ' on'}`, disabled: busy, onclick: () => pick(null) }, h('span', null, '—'), h('small', null, t('stNone'))))) : null,
+      // The same window as on the computer, from the same records - it syncs,
+      // so the glass you put in at your desk is here on the phone.
+      RZ ? (() => {
+        const pr = RZ.progress(st.items.length);
+        return h('div', { class: 'card forest' },
+          h('h2', null, t('stForest'), h('small', { class: 'muted' }, ` · ${st.grown} ${t('stPanes')} · ${pr.rings} ${t('stRings')}`)),
+          h('div', { class: 'land rz', html: RZ.window(st.items, {}) }),
+          h('p', { class: 'muted small' }, st.items.length ? t('stNextRing', { n: pr.toNextRing }) : t('stEmpty')));
+      })() : null,
     ];
   }
 

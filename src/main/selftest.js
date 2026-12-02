@@ -125,7 +125,10 @@ module.exports = async function selftest(ctx) {
     await js("go('island'); true");
     await sleep(900);
     log('Island view shows the level', await js("!!document.querySelector('.isl-lvl b') && Number(document.querySelector('.isl-lvl b').textContent) >= 1"));
-    log('3D island draws (or explains why not)', await js("!!document.querySelector('.isl-canvas') && (document.querySelector('.isl-canvas').width > 0 || document.querySelector('.isl-card').classList.contains('no3d'))"));
+    // The window is an SVG built from the person's own record, so unlike the
+    // 3D island it cannot fail on a machine without a GPU - but it can fail to
+    // be drawn at all, which is what this catches.
+    log('The rosette draws, with its lead and its glass', await js("(() => { const s = document.querySelector('.rz-window svg'); return !!s && s.querySelectorAll('path').length > 8 && s.querySelectorAll('circle').length > 2; })()"));
     await shot('02-island-3d');
     // Christmas look on/off and hiding menus
     await ctx.setConfig({ settings: { season: 'on' } });

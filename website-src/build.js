@@ -364,7 +364,6 @@ ${footer(page, t)}
 <script type="application/json" id="egg-text">${JSON.stringify(t.eggs).replace(/</g, '\\u003c')}</script>
 <script src="${asset(page.path, 'site.js')}?v=${VERSION}" defer></script>
 <script src="${asset(page.path, 'world.js')}?v=${VERSION}" defer></script>
-<script src="${asset(page.path, 'island3d.js')}?v=${VERSION}" defer></script>
 <script src="${asset(page.path, 'story.js')}?v=${VERSION}" defer></script>
 </body>
 </html>
@@ -432,7 +431,6 @@ function write(rel, content) {
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.cpSync(path.join(SRC, 'assets'), path.join(OUT, 'assets'), { recursive: true });
-fs.copyFileSync(path.join(SRC, '..', 'src', 'renderer', 'island3d.js'), path.join(OUT, 'assets', 'island3d.js'));
 
 for (const page of PAGES) {
   const t = T[page.lang];
@@ -475,7 +473,7 @@ write('site.webmanifest', JSON.stringify({
 // ---- web app (phone & browser companion), same account as the desktop app
 const CLOUD = (() => { try { return JSON.parse(fs.readFileSync(path.join(SRC, '..', 'src', 'shared', 'cloud.json'), 'utf8')); } catch (_) { return {}; } })();
 fs.cpSync(path.join(SRC, 'app'), path.join(OUT, 'app'), { recursive: true });
-fs.copyFileSync(path.join(SRC, '..', 'src', 'shared', 'grow.js'), path.join(OUT, 'app', 'grow.js'));
+fs.copyFileSync(path.join(SRC, '..', 'src', 'shared', 'rosette.js'), path.join(OUT, 'app', 'rosette.js'));
 write('app/config.js', `window.HALYRA_CFG = ${JSON.stringify({ url: CLOUD.url || '', anonKey: CLOUD.anonKey || '', dl: { mac: DL.mac, win: DL.win, android: DL.android }, home: LINK_INDEX ? '../index.html' : '../', version: VERSION })};\n`);
 write('app/manifest.webmanifest', JSON.stringify({
   name: 'Halyra Focus', short_name: 'Halyra', description: 'Start focus blocks on all your computers from your phone.', start_url: './', scope: './', display: 'standalone',

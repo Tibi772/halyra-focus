@@ -12,7 +12,6 @@
 // Every change goes through runTool, which calls the same functions the
 // buttons call - so it can never weaken a locked block, and the rules live in
 // one place rather than two.
-const GROW = require('../shared/grow');
 
 const MODES = ['flexible', 'patient', 'strict'];
 const DAY = { sun: 0, sunday: 0, vasárnap: 0, mon: 1, monday: 1, hétfő: 1, tue: 2, tuesday: 2, kedd: 2, wed: 3, wednesday: 3, szerda: 3, thu: 4, thursday: 4, csütörtök: 4, fri: 5, friday: 5, péntek: 5, sat: 6, saturday: 6, szombat: 6 };
@@ -260,15 +259,6 @@ async function runTool(ctx, name, input = {}) {
       if (!lv) return fail('Not available.');
       return { ok: true, level: lv.level, title: lv.title, xp: lv.xp, toNextLevel: lv.need - lv.into, nextTitle: lv.nextTitle, nextTitleAtLevel: lv.nextBandAt, gems: lv.gems.map((g) => ({ name: g.name, got: g.got, how: g.desc })) };
     }
-    case 'set_grow': {
-      if (input.item === 'none') { ctx.applyConfigChange({ settings: { growOn: false } }); return { ok: true }; }
-      const item = GROW.BY_ID[input.item];
-      if (!item) return fail('Unknown item.');
-      const hours = Number(ctx.stats().totalHours) || 0;
-      if (item.unlockH > hours) return fail(`Locked: unlocks at ${item.unlockH} h of total focus (now ${hours} h).`);
-      ctx.applyConfigChange({ settings: { growOn: true, growItem: item.id } });
-      return { ok: true, grows: item.name[lang] || item.name.en };
-    }
     case 'set_theme': {
       if (input.describe && ctx.makeTheme) {
         const th = await ctx.makeTheme(String(input.describe).slice(0, 200));
@@ -373,7 +363,6 @@ function parse(text, lang, ctx) {
   const mode = parseMode(t);
   const days = parseDays(t);
   const span = parseSpan(t);
-  const growHit = GROW.CATALOG.find((c) => t.includes(` ${norm(c.name.en)}`) || t.includes(` ${norm(c.name.hu)}`) || t.includes(` ${c.id}`));
   const aiList = hu ? 'Asszisztens tiltólista' : 'Blocked by assistant';
 
   // --- questions about the world, answered by a public service, not a model
@@ -492,7 +481,6 @@ function parse(text, lang, ctx) {
     const pomo = /pomodoro/.test(t);
     return { handled: true, calls: [{ name: 'start_focus', input: { minutes: minutes || undefined, mode: mode || undefined, pomodoro: pomo ? { work: 25, brk: 5, cycles: minutes ? Math.max(1, Math.round(minutes / 30)) : 4 } : undefined } }] };
   }
-  if (growHit && /\b(grow|build|nojon|novessz|epits|epuljon|legyen)/.test(t)) return { handled: true, calls: [{ name: 'set_grow', input: { item: growHit.id } }] };
   if (/\b(stat|mennyit|how much|how long|streak|sorozat|fokuszaltam|focused)/.test(t)) return { handled: true, calls: [{ name: 'get_stats', input: {} }] };
   if (/\b(status|mi fut|what is running|allapot)/.test(t)) return { handled: true, calls: [{ name: 'get_status', input: {} }] };
   return { handled: false };
@@ -608,7 +596,6 @@ function reply(lang, results) {
     else if (name === 'stop_focus') lines.push(hu ? '✅ Leállítva.' : '✅ Stopped.');
     else if (name === 'block_sites') lines.push(hu ? `✅ Tiltva: ${r.added.join(', ')} (lista: ${r.list}).` : `✅ Blocked: ${r.added.join(', ')} (list: ${r.list}).`);
     else if (name === 'unblock_sites') lines.push(hu ? `✅ Levéve: ${r.removed.join(', ')}.` : `✅ Removed: ${r.removed.join(', ')}.`);
-    else if (name === 'set_grow') lines.push(hu ? `🌱 Mostantól ez nő: ${r.grows}.` : `🌱 Now growing: ${r.grows}.`);
     else if (name === 'get_stats') lines.push(hu ? `📊 Ma: **${r.last7[6].focusMinutes} perc**, a héten: **${r.last7.reduce((a, b) => a + b.focusMinutes, 0)} perc**, sorozat: **${r.streak} nap**, összesen **${r.totalFocusHours} óra**.` : `📊 Today: **${r.last7[6].focusMinutes} min**, this week: **${r.last7.reduce((a, b) => a + b.focusMinutes, 0)} min**, streak: **${r.streak} days**, total **${r.totalFocusHours} h**.`);
     else if (name === 'get_weather') lines.push(weatherLine(r, hu));
     else if (name === 'get_time') lines.push(hu ? `🕒 Most **${r.time}** van (${r.date}).` : `🕒 It’s **${r.time}** (${r.date}).`);

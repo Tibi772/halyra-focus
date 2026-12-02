@@ -1,0 +1,158 @@
+'use strict';
+// The rosette is the one thing in the app that is nobody else's, and it is
+// built out of the person's own history - so what matters is that it reads
+// their record correctly and draws something valid from it, on every machine,
+// forever.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const R = require('../src/shared/rosette');
+const statsLib = require('../src/core/stats');
+
+const at = (y, mo, d, h, mi = 0) => new Date(y, mo, d, h, mi).getTime();
+
+test('the colour of a pane is the hour the work was done, not the hour it ended', () => {
+  // A session that starts at nine in the morning and runs two hours is a
+  // morning pane. Reading the finish time would put half of everyone's
+  // mornings in the afternoon.
+  const morning = R.paneOf({ t: at(2026, 11, 2, 11, 0), m: 120, ok: true });
+  const evening = R.paneOf({ t: at(2026, 11, 2, 23, 0), m: 120, ok: true });
+  const dawn = R.paneOf({ t: at(2026, 11, 2, 8, 0), m: 30, ok: true });
+  assert.ok(morning.h > 20 && morning.h < 60, `morning hue ${morning.h}`);
+  assert.ok(evening.h > 240 && evening.h < 320, `evening hue ${evening.h}`);
+  assert.ok(dawn.h > 15 && dawn.h < 60, `dawn hue ${dawn.h}`);
+  assert.notEqual(Math.round(morning.h), Math.round(evening.h));
+});
+
+test('the colour walks round the day without jumping', () => {
+  // Buckets would mean two sessions nine minutes apart could be wildly
+  // different colours. The window should show drift, not steps.
+  let prev = R.hourColour(0);
+  for (let q = 1; q <= 96; q += 1) {
+    const c = R.hourColour((q / 4) % 24);
+    let d = Math.abs(c.h - prev.h);
+    if (d > 180) d = 360 - d;
+    assert.ok(d < 30, `jump of ${Math.round(d)}° at ${q / 4}:00`);
+    prev = c;
+  }
+  // And it closes the loop at midnight.
+  const a = R.hourColour(23.99);
+  const b = R.hourColour(0);
+  let wrap = Math.abs(a.h - b.h);
+  if (wrap > 180) wrap = 360 - wrap;
+  assert.ok(wrap < 6, `midnight seam ${wrap}°`);
+});
+
+test('how far the glass reaches is how long the session was', () => {
+  const short = R.paneOf({ t: at(2026, 11, 2, 12), m: 5, ok: true });
+  const mid = R.paneOf({ t: at(2026, 11, 2, 12), m: 30, ok: true });
+  const long = R.paneOf({ t: at(2026, 11, 2, 12), m: 90, ok: true });
+  assert.ok(short.reach < mid.reach && mid.reach < long.reach);
+  assert.ok(short.reach >= 0.4, 'even a short session is visible glass');
+  assert.equal(long.reach, 1, 'an hour or more fills its ring');
+});
+
+test('a session that was given up on goes in clear, not missing', () => {
+  // The whole departure from the tree apps: nothing dies, and nothing is
+  // hidden either.
+  const given = R.paneOf({ t: at(2026, 11, 2, 15), m: 40, ok: false });
+  const kept = R.paneOf({ t: at(2026, 11, 2, 15), m: 40, ok: true });
+  assert.equal(given.clear, true);
+  assert.ok(given.s < 12, 'clear glass has no colour left in it');
+  assert.ok(given.l > kept.l, 'and it is lighter, not darker');
+  assert.ok(given.reach > 0, 'it still takes up its slot');
+});
+
+test('the rings fill from the middle out, and the arithmetic agrees with itself', () => {
+  assert.deepEqual(R.progress(0), { panes: 0, rings: 0, inRing: 0, ringSize: 8, toNextRing: 8, full: false });
+  assert.equal(R.progress(8).rings, 1);
+  assert.equal(R.progress(8).toNextRing, 16, 'the second ring is wider');
+  assert.equal(R.progress(24).rings, 2);
+  let total = 0;
+  for (let i = 0; i < R.RING.length; i += 1) {
+    total += R.RING[i];
+    assert.equal(R.capacity(i + 1), total);
+    assert.equal(R.ringsWhole(total), i + 1);
+    assert.equal(R.ringsWhole(total - 1), i);
+  }
+  assert.equal(total, R.MAX_PANES);
+  assert.equal(R.progress(R.MAX_PANES).full, true);
+  // Every pane below the cap has a slot, and no two share one.
+  const seen = new Set();
+  for (let n = 0; n < R.MAX_PANES; n += 1) {
+    const s = R.slotOf(n);
+    assert.ok(s, `pane ${n} has no slot`);
+    const key = `${s.ring}:${s.slot}`;
+    assert.ok(!seen.has(key), `two panes in slot ${key}`);
+    assert.ok(s.slot < s.of);
+    seen.add(key);
+  }
+  assert.equal(R.slotOf(R.MAX_PANES), null, 'past the last ring there is nowhere to put one');
+});
+
+test('the window draws, from nothing and from a lot', () => {
+  const svg0 = R.window([], {});
+  assert.match(svg0, /^<svg viewBox="0 0 200 200"/);
+  assert.match(svg0, /<\/svg>$/);
+  assert.ok(!svg0.includes('${'), 'no unresolved template');
+  assert.ok(svg0.includes('<circle'), 'an empty window is still a window, not an error state');
+
+  const items = [];
+  for (let i = 0; i < 300; i += 1) items.push({ t: at(2026, 5, 1, (i % 24)) + i * 3600000, m: 10 + (i % 80), ok: i % 9 !== 0 });
+  const svg = R.window(items, {});
+  assert.ok(!svg.includes('NaN') && !svg.includes('undefined'), svg.slice(0, 200));
+  assert.ok(svg.length > 4000);
+  // Past the cap it keeps the most recent panes rather than drawing nothing.
+  assert.ok(R.window(items.concat(items), {}).length > 4000);
+});
+
+test('the same history always draws the same window', () => {
+  // It is a record. If it changed between two renders it would not be one -
+  // and the person would notice, because they look at it every day.
+  const items = [{ t: at(2026, 3, 4, 9), m: 45, ok: true }, { t: at(2026, 3, 4, 21), m: 20, ok: false }];
+  assert.equal(R.window(items, {}), R.window(items, {}));
+  assert.notEqual(R.window(items, {}), R.window(items.slice(0, 1), {}));
+});
+
+test('in a one-colour theme it draws in ink, with no colour anywhere', () => {
+  // The CRT and 1-bit themes have one ink colour. A stray hsl() there is a
+  // pane that is invisible or wrong, and only on those themes, which is
+  // exactly the kind of thing nobody notices until a user says so.
+  const items = [{ t: at(2026, 3, 4, 9), m: 45, ok: true }, { t: at(2026, 3, 4, 2), m: 20, ok: false }];
+  const mono = R.window(items, { mono: true });
+  assert.ok(!/hsl\(/.test(mono), 'no colour in a one-colour theme');
+  assert.ok(!/#[0-9a-f]{3,6}/i.test(mono), `no fixed colours either: ${(mono.match(/#[0-9a-f]{3,6}/i) || [])[0]}`);
+  assert.ok(mono.includes('currentColor'), 'it takes the theme ink');
+  // And the glass has to be brighter than the empty glazing, or the window is
+  // ink on ink.
+  const glassOps = [...mono.matchAll(/fill="currentColor" fill-opacity="([\d.]+)"/g)].map((m) => Number(m[1]));
+  assert.ok(Math.max(...glassOps) > 0.35, `brightest pane is only ${Math.max(...glassOps)}`);
+});
+
+test('the pane being made right now goes in its own slot, part-built', () => {
+  const items = [{ t: at(2026, 3, 4, 9), m: 45, ok: true }];
+  const early = R.window(items, { growing: { progress: 0.05, minutes: 50, at: at(2026, 3, 4, 14) } });
+  const late = R.window(items, { growing: { progress: 0.95, minutes: 50, at: at(2026, 3, 4, 14) } });
+  assert.notEqual(early, late, 'it visibly grows');
+  assert.ok(late.length >= early.length - 50);
+  // No session running: nothing extra is drawn.
+  assert.equal(R.window(items, { growing: { progress: 0 } }), R.window(items, {}));
+});
+
+test('it reads the record the app already keeps, with nothing migrated', () => {
+  // Every session anyone has ever finished is already a pane, because the
+  // rosette is a way of looking at the list the app has been writing all
+  // along - not a new thing that starts empty.
+  const stats = statsLib.emptyStats();
+  const base = at(2026, 11, 2, 12);
+  for (let i = 0; i < 12; i += 1) {
+    statsLib.addGrown(stats, { id: `s${i}`, t: base - i * 86400000, m: 25 + i, ok: i % 5 !== 0 });
+  }
+  const g = statsLib.gardenSummary(stats, base);
+  assert.equal(g.items.length, 12);
+  const svg = R.window(g.items, {});
+  assert.ok(!svg.includes('NaN'));
+  assert.equal(R.progress(g.items.length).rings, 1);
+  // A record with no minutes on it (a gift) still draws rather than breaking.
+  statsLib.gift(stats, 'present', 'x', base);
+  assert.ok(!R.window(statsLib.gardenSummary(stats, base).items, {}).includes('NaN'));
+});

@@ -596,7 +596,7 @@ body[data-theme='crt'] .grow-art, body[data-theme='onebit'] .grow-art, body[data
 @keyframes gw-fade { from { opacity: 0; filter: saturate(2); } }
 
 .card.garden { padding-bottom: 14px; overflow: hidden; }
-.garden-land { position: relative; height: 168px; margin: 4px -20px 0; border-radius: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%); }
+.garden-land { position: relative; height: 196px; margin: 4px -20px 0; border-radius: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%); }
 .garden-land svg { width: 100%; height: 100%; display: block; }
 .garden-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--muted); padding: 0 24px; text-align: left; }
 .garden-kpis { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin-top: 12px; }
@@ -692,9 +692,15 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 
 /* ---------- island ---------- */
 .isl-card { padding: 0; overflow: hidden; }
-.isl-stage { position: relative; height: min(62vh, 560px); min-height: 340px; background: radial-gradient(120% 90% at 50% 10%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 60%); }
-.isl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y; }
-.isl-canvas:active { cursor: grabbing; }
+.isl-stage { position: relative; min-height: 340px; background: radial-gradient(120% 90% at 50% 10%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 60%); }
+/* The window itself: an SVG that scales to whatever it is given, so the same
+   markup is the thumbnail on the focus screen and the full view here. */
+.rz-stage { position: relative; display: grid; place-items: center; padding: 24px 18px 30px; }
+.rz-window { width: min(72vh, 540px); max-width: 100%; aspect-ratio: 1; filter: drop-shadow(0 18px 48px rgba(0, 0, 0, 0.45)); }
+.rz-window svg, .rz-big svg, .rz-land svg { width: 100%; height: 100%; display: block; }
+.rz-big { width: min(280px, 60vw); margin: 0 auto 14px; aspect-ratio: 1; }
+.rz-land { display: grid; place-items: center; }
+.rz-land svg { width: auto; height: 100%; max-width: 100%; }
 .isl-badge { position: absolute; left: 18px; top: 18px; display: flex; gap: 14px; align-items: center; padding: 12px 16px 12px 12px; border-radius: 18px; background: color-mix(in srgb, var(--panel-solid) 78%, transparent); border: 1px solid var(--border); backdrop-filter: blur(12px); min-width: 230px; }
 .isl-lvl { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; align-content: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-ink); }
 .isl-lvl small { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; opacity: .8; }
@@ -705,9 +711,6 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 .isl-gemcount { position: absolute; right: 18px; top: 18px; padding: 8px 14px; border-radius: 99px; background: color-mix(in srgb, var(--panel-solid) 78%, transparent); border: 1px solid var(--border); font-size: 13px; backdrop-filter: blur(12px); }
 .isl-tip { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 10px 16px; border-radius: 14px; background: var(--panel-solid); border: 1px solid var(--border-2); box-shadow: var(--shadow); display: flex; flex-direction: column; text-align: center; font-size: 12.5px; pointer-events: none; max-width: 80%; }
 .isl-tip span { color: var(--muted); }
-.isl-fallback { display: none; padding: 30px; text-align: center; color: var(--muted); }
-.isl-card.no3d .isl-canvas { display: none; }
-.isl-card.no3d .isl-fallback { display: block; }
 .isl-card.no3d .isl-stage { height: auto; min-height: 120px; }
 .isl-how { margin: 0 0 12px; padding-left: 18px; line-height: 1.9; }
 .gem-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 300px; overflow: auto; }

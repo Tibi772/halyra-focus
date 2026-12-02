@@ -369,7 +369,7 @@ function structKey() {
   const ev = S.eval;
   return [S.rev, S.lang, S.settings.theme, uiMode(), S.helper && S.helper.appsFailing, S.helper && S.helper.failingSince, ev.blocking, ev.mode, ev.sources.map((s) => `${s.id}:${s.phase}:${s.endsAt}`).join(','),
     S.helper.installed, S.helper.verified, S.helper.outdated, S.browsers ? S.browsers.denied.join(',') + S.browsers.waiting.join(',') : '', S.unlock ? S.unlock.kind : '', ui.view, JSON.stringify(permState()), S.stats.todayBlocks, Math.floor(S.stats.todayMinutes),
-    S.cloud ? `${S.cloud.signedIn}${S.cloud.lastSync}${S.cloud.error}` : '', S.season ? 1 : 0, S.levels ? `${S.levels.level}:${S.levels.gems.filter((g) => g.got).length}` : '', `${S.settings.growOn}${S.settings.growItem}${S.stats.garden ? S.stats.garden.grown + S.stats.garden.withered : 0}`, ui.view === 'lists' ? Object.values(S.usage || {}).map((x) => Math.floor(x / 60)).join(',') : ''].join('|');
+    S.cloud ? `${S.cloud.signedIn}${S.cloud.lastSync}${S.cloud.error}` : '', S.season ? 1 : 0, S.levels ? `${S.levels.level}:${S.levels.gems.filter((g) => g.got).length}` : '', `${S.settings.growOn}${S.stats.garden ? S.stats.garden.grown + S.stats.garden.withered : 0}`, ui.view === 'lists' ? Object.values(S.usage || {}).map((x) => Math.floor(x / 60)).join(',') : ''].join('|');
 }
 
 const CUSTOM_KEYS = new Set();
@@ -659,7 +659,6 @@ function renderAll() {
   const view = document.getElementById('view');
   const views = { focus: renderFocus, lists: renderLists, schedules: renderSchedules, stats: renderStats, island: renderIsland, ranks: renderRanks, settings: renderSettings };
   if (!views[ui.view]) ui.view = 'focus';
-  if (island.inst && ui.view !== 'island') { island.inst.destroy(); island.inst = null; }
   const active = document.activeElement;
   const fid = active && active.dataset ? active.dataset.fid : null;
   view.replaceChildren(h('div', { class: 'view' }, views[ui.view]()));
@@ -728,80 +727,89 @@ function renderRing() {
   wrap.innerHTML = `<svg viewBox="0 0 300 300"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent-2)"/></linearGradient></defs><g class="ring-ticks">${ticks}</g><circle class="ring-track" cx="150" cy="150" r="${RING_R}"/><circle class="ring-prog" data-live="ring" cx="150" cy="150" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - m.progress)}"/></svg>`;
   const gr = growModel();
   const art = h('div', { class: `ring-grow${gr ? '' : ' none'}${gr && gr.idle ? ' idle' : ''}`, 'data-live': 'grow' });
-  if (gr) { art.innerHTML = growArt(gr.id, gr.p, gr.minutes); art.dataset.p = String(gr.p.toFixed(3)); }
+  if (gr) { art.innerHTML = rosetteArt({ growing: { progress: gr.p, minutes: gr.minutes, at: gr.at } }); art.dataset.p = String(gr.p.toFixed(3)); }
   if (gr) wrap.classList.add('growing');
   wrap.append(
     h('div', { class: 'ring-orbit' }),
     h('div', { class: 'ring-center' },
       gr ? art : null,
       h('div', { class: 'ring-time', 'data-live': 'ring-time' }, m.time),
-      h('div', { class: 'ring-label' }, gr && !gr.idle ? `${growName(gr.id)} · ${Math.floor(gr.p * 100)}%` : m.label),
+      h('div', { class: 'ring-label' }, gr && !gr.idle ? t('rz.making', { n: Math.floor(gr.p * 100) }) : m.label),
       m.sub && !gr ? h('div', { class: 'ring-sub' }, m.sub) : null),
   );
   return wrap;
 }
 
-// ------------------------------------------------------------------ grow while you focus
+// ------------------------------------------------------------------ the window
 
 const growMono = () => ['crt', 'onebit'].includes(S.settings.theme);
-function growArt(id, p, minutes, extra = {}) {
-  return GROW.draw(id, p, { mono: growMono(), minutes, ...extra });
+
+/** Every pane this person has ever earned, oldest first. */
+function panes() {
+  const g = (S.stats && S.stats.garden) || {};
+  return Array.isArray(g.items) ? g.items : [];
 }
-function growName(id) {
-  const it = GROW.BY_ID[id];
-  return it ? (it.name[S.lang] || it.name.en) : '';
+
+/**
+ * The window, with the session happening now filling its own slot. What you
+ * watch while you work is your own window growing, not a stock object in a
+ * box - and because it is built out of the record the app already keeps, it
+ * was never empty for anyone who had already been using the app.
+ */
+function rosetteArt(opts = {}) {
+  return ROSETTE.window(panes(), { mono: growMono(), label: t('rz.canvas'), ...opts });
 }
-/** What the ring shows: the session's item growing, or (idle) the item that will grow. */
+
+/** What the ring shows: the pane being made, or (idle) the window as it stands. */
 function growModel() {
   const s = S.session && S.session.endsAt > S.now ? S.session : null;
   if (s) {
-    if (!s.grow) return null;
     const p = Math.max(0, Math.min(1, (S.now - s.startedAt) / (s.endsAt - s.startedAt)));
-    return { id: s.grow, p, minutes: Math.round((s.endsAt - s.startedAt) / 60000), idle: false };
+    return { p, minutes: Math.round((s.endsAt - s.startedAt) / 60000), at: s.endsAt, idle: false };
   }
   if (S.eval.sources.length || S.settings.growOn === false) return null;
   const mins = ui.setup.pomodoro ? ui.setup.pomo.cycles * (ui.setup.pomo.work + ui.setup.pomo.brk) : ui.setup.minutes;
-  return { id: S.settings.growItem || 'oak', p: 1, minutes: mins, idle: true };
+  return { p: 0, minutes: mins, at: Date.now() + mins * 60000, idle: true };
 }
 
 function growHours() { return Number(S.stats.totalHours) || 0; }
 
+/** On the focus screen: where the window stands, and what this session adds. */
 function growChooser() {
   const on = S.settings.growOn !== false;
-  const id = S.settings.growItem || 'oak';
+  const pr = ROSETTE.progress(panes().length);
   return h('div', { class: 'grow-pick-row' },
-    h('div', { class: 'grow-thumb', html: on ? growArt(id, 1, 60) : '' }),
+    h('div', { class: 'grow-thumb', html: on ? rosetteArt() : '' }),
     h('div', { class: 'spacer' },
-      h('b', null, on ? growName(id) : t('grow.off')),
-      h('div', { class: 'muted small' }, on ? t('grow.tip') : t('grow.title'))),
+      h('b', null, on ? (pr.panes === 1 ? t('rz.pane1') : t('rz.panes', { n: pr.panes })) : t('grow.off')),
+      h('div', { class: 'muted small' }, on
+        ? (pr.rings ? t(pr.rings === 1 ? 'rz.ringsDone1' : 'rz.ringsDone', { n: pr.rings, left: pr.toNextRing }) : t('rz.firstRing', { left: pr.toNextRing }))
+        : t('rz.title'))),
     h('button', { class: 'btn sm', 'data-fid': 'grow-change', onclick: openGrowPicker }, t('grow.change')));
 }
 
+/**
+ * There is nothing to pick any more - every session makes a pane - so what is
+ * left is whether to show the window at all, and whether an abandoned session
+ * leaves a clear pane or nothing.
+ */
 function openGrowPicker() {
-  let tab = (GROW.BY_ID[S.settings.growItem] || GROW.BY_ID.oak).kind;
   openModal((self) => {
-    const hours = growHours();
-    const cur = S.settings.growOn === false ? null : S.settings.growItem;
-    const items = GROW.CATALOG.filter((c) => c.kind === tab && (!c.season || S.season || cur === c.id));
+    const on = S.settings.growOn !== false;
     const pick = async (patch) => { await patchConfig({ settings: patch }); self.render(); };
+    const pr = ROSETTE.progress(panes().length);
     return [
-      modalHead(t('grow.pick'), () => self.close()),
-      h('div', { class: 'seg', style: { marginBottom: '14px' } },
-        ['tree', 'building'].map((k) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; self.render(); } }, t(k === 'tree' ? 'grow.trees' : 'grow.buildings')))),
-      h('div', { class: 'grow-grid' }, items.map((c) => {
-        const locked = c.unlockH > hours;
-        return h('button', {
-          class: `grow-card${cur === c.id ? ' on' : ''}${locked ? ' locked' : ''}`, disabled: locked, 'data-fid': `grow-${c.id}`,
-          onclick: () => pick({ growOn: true, growItem: c.id }),
-        }, h('div', { class: 'grow-card-art', html: growArt(c.id, 1, 60) }),
-        h('b', null, c.name[S.lang] || c.name.en),
-        h('small', null, locked ? t('grow.locked', { h: c.unlockH }) : cur === c.id ? '✓' : ''));
-      })),
-      h('div', { class: 'set-row', style: { marginTop: '12px' } },
-        h('div', { class: 'label' }, t('grow.wither')),
+      modalHead(t('rz.title'), () => self.close()),
+      h('div', { class: 'rz-big', html: rosetteArt() }),
+      h('p', { class: 'muted' }, t('rz.how')),
+      h('div', { class: 'set-row' },
+        h('div', { class: 'label' }, t('rz.show')),
+        h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => pick({ growOn: e.target.checked }) }), h('span'))),
+      h('div', { class: 'set-row' },
+        h('div', { class: 'label' }, t('rz.wither')),
         h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: S.settings.growWither !== false, onchange: (e) => pick({ growWither: e.target.checked }) }), h('span'))),
+      h('div', { class: 'muted small' }, t('rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing })),
       h('div', { class: 'modal-foot' },
-        h('button', { class: `btn${cur ? '' : ' primary'}`, onclick: () => pick({ growOn: false }) }, t('grow.off')),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn primary', onclick: () => self.close() }, t('lists.done'))),
     ];
@@ -817,12 +825,11 @@ function maybeCelebrate() {
   ui.celebrated = g.id;
   if (seen === g.id || S.now - g.at > 30 * 60000) return;
   try { localStorage.setItem('hf-grown', g.id); } catch (_) { /* ignore */ }
-  const name = growName(g.i);
   openModal((self) => [
     h('div', { class: `grow-celebrate${g.ok ? '' : ' lost'}` },
-      h('div', { class: 'grow-celebrate-art', html: growArt(g.i, 1, g.m, { dead: !g.ok }) }),
+      h('div', { class: 'grow-celebrate-art', html: rosetteArt() }),
       h('h2', null, g.ok ? t('grow.ready') : t('grow.lost')),
-      h('p', { class: 'muted' }, g.ok ? t('grow.readySub', { name, m: g.m }) : t('grow.lostSub', { name }))),
+      h('p', { class: 'muted' }, g.ok ? t('rz.readySub', { m: g.m }) : t('rz.lostSub'))),
     h('div', { class: 'modal-foot' }, h('span', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: () => { self.close(); go('stats'); } }, t('grow.forest')),
       h('button', { class: 'btn primary', onclick: () => self.close() }, t('grow.nice'))),
@@ -832,20 +839,19 @@ function maybeCelebrate() {
 
 function gardenCard() {
   const gd = S.stats.garden || { items: [], grown: 0, withered: 0, today: 0, week: 0 };
-  const un = GROW.unlocked(growHours());
-  const land = h('div', { class: 'garden-land', html: gd.items.length ? GROW.landscape(gd.items, { mono: growMono(), wide: !isMobile() }) : '' });
-  if (!gd.items.length) land.append(h('div', { class: 'garden-empty' }, h('div', { class: 'grow-thumb', html: growArt(S.settings.growItem || 'oak', 0.3, 60) }), h('span', null, t('grow.empty'))));
+  const pr = ROSETTE.progress(panes().length);
+  const land = h('div', { class: 'garden-land rz-land', html: rosetteArt() });
+  if (!gd.items.length) land.append(h('div', { class: 'garden-empty' }, h('span', null, t('rz.empty'))));
   return h('div', { class: 'card garden' },
-    h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('grow.forest')),
-      h('button', { class: 'btn sm', onclick: openGrowPicker }, t('grow.change'))),
+    h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.title')),
+      h('button', { class: 'btn sm', onclick: () => go('island') }, t('rz.open'))),
     land,
     h('div', { class: 'garden-kpis' },
       h('div', null, h('b', null, String(gd.today)), h('span', null, t('grow.today'))),
       h('div', null, h('b', null, String(gd.week)), h('span', null, t('grow.week'))),
-      h('div', null, h('b', null, String(gd.grown)), h('span', null, t('grow.total'))),
-      h('div', null, h('b', null, String(gd.withered)), h('span', null, t('grow.withered'))),
-      un.next ? h('div', { class: 'garden-next' }, h('span', { class: 'grow-thumb sm', html: growArt(un.next.id, 1, 60) }),
-        h('span', null, t('grow.next', { name: un.next.name[S.lang] || un.next.name.en, h: Math.max(0.1, Math.round((un.next.unlockH - growHours()) * 10) / 10).toString().replace('.', S.lang === 'hu' ? ',' : '.') }))) : null));
+      h('div', null, h('b', null, String(gd.grown)), h('span', null, t('rz.total'))),
+      h('div', null, h('b', null, String(pr.rings)), h('span', null, t(pr.rings === 1 ? 'rz.rings1' : 'rz.rings'))),
+      h('div', { class: 'garden-next' }, h('span', null, pr.full ? t('rz.full') : t('rz.nextRing', { left: pr.toNextRing })))));
 }
 
 function updateLive() {
@@ -862,7 +868,7 @@ function updateLive() {
     if (ring) ring.setAttribute('stroke-dashoffset', String(RING_C * (1 - m.progress)));
     const gEl = document.querySelector('[data-live="grow"]');
     const gr = gEl && growModel();
-    if (gr && Math.abs(Number(gEl.dataset.p || 0) - gr.p) >= 0.004) { gEl.innerHTML = growArt(gr.id, gr.p, gr.minutes); gEl.dataset.p = String(gr.p.toFixed(3)); }
+    if (gr && Math.abs(Number(gEl.dataset.p || 0) - gr.p) >= 0.004) { gEl.innerHTML = rosetteArt({ growing: { progress: gr.p, minutes: gr.minutes, at: gr.at } }); gEl.dataset.p = String(gr.p.toFixed(3)); }
   }
 }
 

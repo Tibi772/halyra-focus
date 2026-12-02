@@ -23,7 +23,6 @@ const sync = require('../core/sync');
 const { CloudClient } = require('./cloud');
 const webusage = require('../core/webusage');
 const blockrules = require('../core/blockrules');
-const GROW = require('../shared/grow');
 const LEVELS = require('../shared/levels');
 const assistant = require('../core/assistant');
 const blockinfoLib = require('../core/blockinfo');
@@ -839,12 +838,13 @@ function tick() {
     statsLib.addDone(stats, s.endsAt, mins, s.startedAt);
     statsDirty = statsSyncDirty = true;
     levelCache.at = 0;
-    if (s.grow && statsLib.addGrown(stats, { id: s.startedAt, t: s.endsAt, i: s.grow, m: mins, ok: true })) {
+    // Every finished session is a pane in the window: there is nothing to pick
+    // beforehand, and nothing that can fail to be recorded.
+    if (statsLib.addGrown(stats, { id: s.startedAt, t: s.endsAt, m: mins, ok: true })) {
       statsDirty = statsSyncDirty = true;
-      lastGrown = { id: String(s.startedAt), i: s.grow, m: mins, ok: true, at: now };
+      lastGrown = { id: String(s.startedAt), m: mins, ok: true, at: now };
       statsSyncNow = true;
-      const it = GROW.BY_ID[s.grow];
-      notify(t('grow.doneTitle', { name: it.name[lang()] || it.name.en }), t('note.endedBody', { m: mins }));
+      notify(t('grow.doneTitle'), t('note.endedBody', { m: mins }));
     } else {
       notify(t('note.ended'), t('note.endedBody', { m: mins }), 'important');
     }
@@ -974,7 +974,7 @@ function startSession({ listIds, minutes, mode, pomodoro, goal }) {
     const mins = Math.min(24 * 60, Math.max(1, Math.round(Number(minutes) || 25)));
     endsAt = now + mins * 60000;
   }
-  config.session = { startedAt: now, endsAt, listIds: ids, mode: m, pomodoro: pomo, goal: typeof goal === 'string' ? goal.trim().slice(0, 80) : '', grow: config.settings.growOn !== false ? config.settings.growItem : null };
+  config.session = { startedAt: now, endsAt, listIds: ids, mode: m, pomodoro: pomo, goal: typeof goal === 'string' ? goal.trim().slice(0, 80) : '' };
   markSessionChange();
   config.settings.defaultListIds = ids;
   config.settings.defaultMode = m;

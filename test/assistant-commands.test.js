@@ -293,7 +293,7 @@ test('nothing the parser produces is a tool that does not exist', async () => {
     'spend 10 earned minutes on the "Games" list', 'dark theme', 'make it look like a forest',
     'what level am I?', 'how much did I focus?', 'what is running?', 'what should I block?',
     'help', 'remember: exams in January', 'forget exams', 'what time is it?', "what's the weather?",
-    'grow a pine', 'Christmas look off', 'hide stats from the menu', 'show the island in the menu',
+    'Christmas look off', 'hide stats from the menu', 'show the island in the menu',
     'indíts 50 perc fókuszt', 'állítsd le', 'hosszabbíts 10 percet', 'tiltsd a tiktokot 1 órára',
     'napi 20 perc az instagram.com-ra', 'hétfőn 9-10 között tiltsd a youtube.com-ot', 'súgó',
     'mit tiltsak?', 'jegyezd meg: januárban vizsgák', 'hány fok van?', 'hányas szinten vagyok?',
@@ -321,7 +321,7 @@ test('every reply line is written for every tool the parser can reach', async ()
   const ctx = fakeApp('en');
   const names = ['start_focus', 'extend_focus', 'stop_focus', 'block_sites', 'block_apps', 'unblock_sites',
     'create_schedule', 'set_schedule_enabled', 'set_daily_limit', 'block_keywords', 'set_list_protection',
-    'set_theme', 'set_grow', 'get_stats', 'get_level', 'get_status', 'get_time', 'get_advice', 'get_help',
+    'set_theme', 'get_stats', 'get_level', 'get_status', 'get_time', 'get_advice', 'get_help',
     'remember_about_me', 'customize_app'];
   for (const lang of ['en', 'hu']) {
     for (const name of names) {

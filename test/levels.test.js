@@ -7,7 +7,7 @@ const LEVELS = require('../src/shared/levels');
 const statsLib = require('../src/core/stats');
 const cfgLib = require('../src/core/config');
 const I18N = require('../src/shared/i18n');
-const GROW = require('../src/shared/grow');
+const ROSETTE = require('../src/shared/rosette');
 const { blockInfo, seasonOn } = require('../src/core/blockinfo');
 const hider = require('../src/main/hider');
 const A = require('../src/core/assistant');
@@ -144,13 +144,17 @@ test('friendly messages exist in both languages, with the app name and time', ()
   assert.deepEqual(hu.filter((k) => !en.includes(k)), []);
 });
 
-test('Christmas tree: seasonal, drawable, never the "next unlock"', () => {
-  assert.equal(GROW.BY_ID.xmas.season, 'xmas');
-  assert.match(GROW.draw('xmas', 1, {}), /<svg/);
-  assert.match(GROW.draw('xmas', 1, { mono: true }), /currentColor/);
-  assert.notEqual(GROW.unlocked(0).next.id, 'xmas');
-  assert.ok(!GROW.unlocked(0).open.includes('xmas'));
-  assert.ok(GROW.unlocked(0, { season: true }).open.includes('xmas'));
+test('a gift pane - given, not earned - still draws and still counts', () => {
+  // Seasonal presents used to be a tree you could be handed. A window has no
+  // catalogue to add to, so a gift is simply a pane like any other: it has to
+  // survive having no minutes on it.
+  const gift = ROSETTE.paneOf({ t: Date.now(), m: 0, ok: true });
+  assert.ok(Number.isFinite(gift.h) && Number.isFinite(gift.reach));
+  assert.ok(gift.reach > 0, 'a gift is visible glass');
+  const svg = ROSETTE.window([{ t: Date.now(), m: 0, ok: true }], {});
+  assert.match(svg, /<svg/);
+  assert.ok(!svg.includes('NaN'));
+  assert.match(ROSETTE.window([{ t: Date.now(), m: 30, ok: true }], { mono: true }), /currentColor/);
 });
 
 test('settings: menus, blocked-app action, Christmas look, AI persona and leaderboard are sanitised', () => {
