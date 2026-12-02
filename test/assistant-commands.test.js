@@ -338,3 +338,20 @@ test('every reply line is written for every tool the parser can reach', async ()
     }
   }
 });
+
+test('blocking something is not the same as starting a block', async () => {
+  // "block reddit.com" adds it to a list. "block reddit.com for 50 minutes"
+  // also starts a session. Mixing those up means either a block that never
+  // begins or a session nobody asked for - and the second one is the kind of
+  // thing that gets an app uninstalled.
+  const ctx = fakeApp('en');
+  const r = await say(ctx, 'block reddit.com');
+  assert.deepEqual(r.names, ['block_sites']);
+  assert.equal(ctx.config().session, null, 'nothing was started');
+  const r2 = await say(ctx, 'block 9gag.com for 50 minutes');
+  assert.deepEqual(r2.names, ['block_sites', 'start_focus']);
+  assert.ok(ctx.config().session, 'and here it was asked for');
+  const hu = fakeApp('hu');
+  assert.equal((await say(hu, 'tiltsd a tiktok.com-ot')).names.length, 1);
+  assert.equal(hu.config().session, null);
+});

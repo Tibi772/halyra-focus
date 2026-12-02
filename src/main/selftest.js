@@ -349,8 +349,7 @@ module.exports = async function selftest(ctx) {
     await js("(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = 'unblock example-selftest.com'; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()");
     const undone = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].slice(-1).some((b) => /example-selftest\\.com/.test(b.textContent) && /\u2705/.test(b.textContent))"), 20000, 500);
     log('Assistant carries out a typed command, and undoes it', blocked && undone, listed);
-    const running = await js("!!document.querySelector('.ring-grow svg')");
-    log('A typed block does not quietly start a session', !running);
+
     await shot('09-assistant');
     await js("(() => { const b = document.querySelector('.chat-back'); if (b) b.click(); return true; })()");
     await js("document.querySelectorAll('.nav-btn')[3].click(); true");
