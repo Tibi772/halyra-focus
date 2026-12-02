@@ -91,7 +91,7 @@ test('the rings fill from the middle out, and the arithmetic agrees with itself'
 
 test('the window draws, from nothing and from a lot', () => {
   const svg0 = R.window([], {});
-  assert.match(svg0, /^<svg viewBox="0 0 200 200"/);
+  assert.match(svg0, /^<svg viewBox="[\d.]+ [\d.]+ [\d.]+ [\d.]+"/, 'a square box, sized to what there is to show');
   assert.match(svg0, /<\/svg>$/);
   assert.ok(!svg0.includes('${'), 'no unresolved template');
   assert.ok(svg0.includes('<circle'), 'an empty window is still a window, not an error state');
@@ -155,4 +155,54 @@ test('it reads the record the app already keeps, with nothing migrated', () => {
   // A record with no minutes on it (a gift) still draws rather than breaking.
   statsLib.gift(stats, 'present', 'x', base);
   assert.ok(!R.window(statsLib.gardenSummary(stats, base).items, {}).includes('NaN'));
+});
+
+test('every pane carries the session it came from, so the window can be read', () => {
+  // The claim the whole feature makes is that this is a record, not a
+  // decoration. If a pane cannot say which session it was, the claim is
+  // false - so the markup has to carry it and the title has to be legible.
+  const at1 = at(2026, 11, 2, 14, 30);
+  const at2 = at(2026, 11, 2, 18, 40);
+  const items = [{ id: 'a', t: at1, m: 50, ok: true }, { id: 'b', t: at2, m: 12, ok: false }];
+  const svg = R.window(items, {});
+  const groups = [...svg.matchAll(/<g class="rz-pane"([^>]*)>/g)].map((m) => m[1]);
+  assert.equal(groups.length, 2, 'one group per pane');
+  assert.ok(groups[0].includes(`data-at="${at1}"`), 'the finish time is on it');
+  assert.ok(groups[0].includes('data-m="50"'), 'the length is on it');
+  assert.ok(groups[0].includes('data-clear="0"'), 'a finished session is not clear');
+  assert.ok(groups[1].includes('data-clear="1"'), 'an abandoned one is');
+  assert.ok(groups[1].includes('data-i="1"'), 'and it knows its place in the order');
+  // The hover title is the same reading, in words.
+  const titles = [...svg.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
+  assert.equal(titles.length, 2);
+  assert.match(titles[0], /50 min$/);
+  assert.match(titles[1], /12 min · stopped early$/);
+  assert.equal(R.paneTitle(R.paneOf(items[0])), titles[0]);
+  // A pane with no finish time says what it can rather than "Invalid Date".
+  assert.ok(!R.paneTitle(R.paneOf({ m: 20 })).includes('Invalid'));
+  // The growing pane is not a record yet, so it carries no session.
+  const live = R.window(items, { growing: { progress: 0.5, minutes: 9, at: at2 + 3600000 } });
+  assert.equal([...live.matchAll(/<g class="rz-pane"/g)].length, 2);
+});
+
+test('the frame closes in on a young window and opens as it fills', () => {
+  // Two rings of glass inside a frame built for eight is mostly empty dark,
+  // which reads as broken rather than as early. The frame has to come in -
+  // but never all the way, or nothing would ever look like it was growing.
+  const small = R.frameOf(1);
+  const mid = R.frameOf(4);
+  const full = R.frameOf(8);
+  assert.ok(small < mid && mid < full, 'it opens as the rings fill');
+  assert.ok(full <= 100, 'and never past the square it is drawn in');
+  const box = (n) => {
+    const items = Array.from({ length: n }, (_, i) => ({ id: i, t: at(2026, 11, 2, 10) + i * 60000, m: 30, ok: true }));
+    return R.window(items, {}).match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+  };
+  const one = box(4);
+  const many = box(120);
+  assert.ok(one[2] < many[2], 'a fuller window is drawn in a wider box');
+  for (const b of [one, many]) {
+    assert.ok(b.every((v) => Number.isFinite(v)), 'the box is numbers');
+    assert.ok(Math.abs(b[0] + b[2] / 2 - 100) < 0.01, 'and stays centred on the window');
+  }
 });

@@ -701,6 +701,12 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 .rz-big { width: min(280px, 60vw); margin: 0 auto 14px; aspect-ratio: 1; }
 .rz-land { display: grid; place-items: center; }
 .rz-land svg { width: auto; height: 100%; max-width: 100%; }
+/* A pane is readable, so it has to look touchable, and the one you asked
+   about has to stay marked while you read the line underneath. */
+.rz-window .rz-pane { cursor: pointer; }
+.rz-window .rz-pane:hover { filter: brightness(1.18); }
+.rz-window .rz-pane.sel { filter: brightness(1.3) drop-shadow(0 0 7px rgba(255, 255, 255, 0.55)); }
+.rz-read { margin-top: 12px; min-height: 1.3em; text-align: center; }
 .isl-badge { position: absolute; left: 18px; top: 18px; display: flex; gap: 14px; align-items: center; padding: 12px 16px 12px 12px; border-radius: 18px; background: color-mix(in srgb, var(--panel-solid) 78%, transparent); border: 1px solid var(--border); backdrop-filter: blur(12px); min-width: 230px; }
 .isl-lvl { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; align-content: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-ink); }
 .isl-lvl small { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; opacity: .8; }
@@ -719,8 +725,10 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 .gem-row b { display: block; font-size: 12.5px; }
 .gem-row small { display: block; font-size: 11px; color: var(--muted); line-height: 1.35; }
 .gem-ic { flex: none; width: 26px; height: 26px; display: grid; place-items: center; }
-.gem-ic i { width: 16px; height: 16px; transform: rotate(45deg); border-radius: 3px; background: linear-gradient(135deg, #fff 0%, var(--g) 45%, color-mix(in srgb, var(--g) 50%, #000) 100%); box-shadow: 0 0 14px color-mix(in srgb, var(--g) 70%, transparent); }
-.gem-ic.locked i { background: var(--ring-track); box-shadow: none; border: 1px dashed var(--border-2); }
+/* A light in the window, not a gem: a pane of glass with the lead around it,
+   lit when earned and dark glazing when not. */
+.gem-ic i { width: 17px; height: 20px; border-radius: 9px 9px 3px 3px; border: 1.5px solid color-mix(in srgb, var(--g) 35%, #000 65%); background: linear-gradient(160deg, color-mix(in srgb, var(--g) 70%, #fff) 0%, var(--g) 42%, color-mix(in srgb, var(--g) 55%, #000) 100%); box-shadow: 0 0 14px color-mix(in srgb, var(--g) 60%, transparent), inset 0 2px 4px color-mix(in srgb, #fff 35%, transparent); }
+.gem-ic.locked i { background: var(--ring-track); box-shadow: none; border: 1.5px dashed var(--border-2); }
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
 .confetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; animation: confetti linear forwards; }
 @keyframes confetti { to { transform: translate(var(--dx), 105vh) rotate(var(--r)); opacity: .6; } }

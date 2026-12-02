@@ -174,14 +174,20 @@
    * session ring shows while you are working: the glass creeps out from the
    * inner edge and the colour comes up with it.
    */
-  function pane(cx, cy, p, slot, mono, grow = 1) {
+  function pane(cx, cy, p, slot, mono, grow = 1, index = -1) {
     const r = RADII[slot.ring];
     const step = 360 / slot.of;
     const a0 = slot.slot * step + 0.3;
     const a1 = a0 + step - 0.6;
     const span = r.outer - r.inner;
     const reach = r.inner + span * p.reach * Math.max(0.05, grow);
-    const parts = [`<path d="${wedge(cx, cy, r.inner, reach, a0, a1)}" ${glass(p, mono, grow < 1 ? 0.6 + 0.4 * grow : 1)}/>`];
+    // Each pane says what it is. A window you can only look at is decoration;
+    // one you can read a session out of is the record it claims to be - and a
+    // <title> gives that away for free on a desktop, with no script at all.
+    const open = index >= 0
+      ? `<g class="rz-pane" data-i="${index}" data-at="${p.at}" data-m="${p.minutes}" data-clear="${p.clear ? 1 : 0}"><title>${paneTitle(p)}</title>`
+      : '<g class="rz-pane rz-now">';
+    const parts = [open, `<path d="${wedge(cx, cy, r.inner, reach, a0, a1)}" ${glass(p, mono, grow < 1 ? 0.6 + 0.4 * grow : 1)}/>`];
     if (!mono) {
       // Light coming through from behind, strongest at the inner edge where
       // the window is thinnest.
@@ -198,7 +204,16 @@
       const [ex, ey] = pt(cx, cy, reach - 0.5, a0 + (a1 - a0) * 0.74);
       parts.push(`<path d="M${n2(sx)} ${n2(sy)}L${n2(mx)} ${n2(my)}L${n2(ex)} ${n2(ey)}" fill="none" stroke="${INK(mono)}" stroke-opacity="0.5" stroke-width="0.6"/>`);
     }
+    parts.push('</g>');
     return parts.join('');
+  }
+
+  /** What a pane says about itself when you hover or tap it. */
+  function paneTitle(p) {
+    const d = new Date(p.at);
+    const two = (x) => String(x).padStart(2, '0');
+    const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+    return `${when} · ${p.minutes} min${p.clear ? ' · stopped early' : ''}`;
   }
 
   /** The lead came: thin dark lines over every join, drawn last. */
@@ -219,12 +234,34 @@
     return `<path d="${out.join('')}" stroke="${ink}" stroke-opacity="0.7" stroke-width="0.9" fill="none" stroke-linecap="round"/>${ribs.join('')}`;
   }
 
+  /**
+   * The outside of the stone, for however many rings have been started.
+   * The window is only as wide as the work put into it, so this moves.
+   */
+  function rimEdge(ringsShown) {
+    const last = RADII[Math.max(0, Math.min(RADII.length, ringsShown) - 1)] || RADII[0];
+    return ringsShown > 0 ? last.outer : R0;
+  }
+
+  /**
+   * How much of the 200-unit square the drawing is allowed to use.
+   *
+   * A window of two rings inside a frame built for eight is mostly empty
+   * dark, which reads as broken rather than as early. So the frame comes in
+   * around it - but not all the way, because then nothing would ever look
+   * like it was growing. It keeps a share of the room it has yet to earn,
+   * and that share is what closes as the rings fill.
+   */
+  function frameOf(ringsShown) {
+    const edge = rimEdge(ringsShown);
+    return Math.min(100, edge + 6 + (RIM - edge) * 0.35);
+  }
+
   /** The stone: the rim around the whole window, and the medallion in the middle. */
   function tracery(cx, cy, ringsShown, mono, lit) {
     const ink = INK(mono);
     const parts = [];
-    const last = RADII[Math.max(0, Math.min(RADII.length, ringsShown) - 1)] || RADII[0];
-    const edge = ringsShown > 0 ? last.outer : R0;
+    const edge = rimEdge(ringsShown);
     parts.push(`<circle cx="${cx}" cy="${cy}" r="${n2(edge + 2)}" fill="none" stroke="${ink}" stroke-opacity="${mono ? 0.6 : 0.9}" stroke-width="4"/>`);
     parts.push(`<circle cx="${cx}" cy="${cy}" r="${n2(edge + 4.6)}" fill="none" stroke="${mono ? 'currentColor' : '#55556a'}" stroke-opacity="${mono ? 0.3 : 0.45}" stroke-width="1"/>`);
     // Cusps around the rim, so the edge is stone and not a circle.
@@ -279,7 +316,7 @@
       const hue = newest ? newest.h : 225;
       const id = `rz${Math.abs(Math.round(hue))}`;
       body.push(`<defs><radialGradient id="${id}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="hsl(${n2(hue)} 70% 66%)" stop-opacity="0.5"/><stop offset="0.5" stop-color="hsl(${n2(hue)} 55% 52%)" stop-opacity="0.16"/><stop offset="1" stop-color="hsl(${n2(hue)} 45% 42%)" stop-opacity="0"/></radialGradient></defs>`);
-      body.push(`<circle cx="${cx}" cy="${cy}" r="${n2(RIM)}" fill="url(#${id})"/>`);
+      body.push(`<circle cx="${cx}" cy="${cy}" r="${n2(rimEdge(ringsShown) + 10)}" fill="url(#${id})"/>`);
     }
     // Every cell of every ring that has been started, empty or not: the
     // lattice comes first and the glass goes into it, so a half-filled ring
@@ -289,7 +326,7 @@
     }
     panes.forEach((p, i) => {
       const slot = slotOf(i);
-      if (slot) body.push(pane(cx, cy, p, slot, mono, 1));
+      if (slot) body.push(pane(cx, cy, p, slot, mono, 1, i));
     });
     if (growing) {
       const slot = slotOf(panes.length);
@@ -298,7 +335,9 @@
     body.push(leading(cx, cy, ringsShown, mono));
     body.push(tracery(cx, cy, ringsShown, mono, growing || (panes.length ? panes[panes.length - 1] : null)));
     const cls = opts.class ? ` class="${opts.class}"` : '';
-    return `<svg viewBox="0 0 200 200"${cls} xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${opts.label || 'Rosette'}">${body.join('')}</svg>`;
+    const f = frameOf(ringsShown);
+    const box = `${n2(cx - f)} ${n2(cy - f)} ${n2(f * 2)} ${n2(f * 2)}`;
+    return `<svg viewBox="${box}"${cls} xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${opts.label || 'Rosette'}">${body.join('')}</svg>`;
   }
 
   /** How many rings are completely filled by `n` panes. */
@@ -325,7 +364,7 @@
     };
   }
 
-  const api = { paneOf, hourColour, window: windowSvg, progress, ringsWhole, capacity, slotOf, RING, MAX_PANES, TAU };
+  const api = { paneOf, paneTitle, frameOf, hourColour, window: windowSvg, progress, ringsWhole, capacity, slotOf, RING, MAX_PANES, TAU };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ROSETTE = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this));

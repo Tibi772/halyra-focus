@@ -104,8 +104,24 @@ function renderIsland() {
   const L = S.levels || { level: 1, xp: 0, into: 0, need: 60, pct: 0, title: '', gems: [] };
   const got = L.gems.filter((g) => g.got).length;
   const pr = ROSETTE.progress(panes().length);
+  const read = h('div', { class: 'rz-read muted small' }, t('rz.tapPane'));
+  const win = h('div', { class: 'rz-window', html: rosetteArt() });
+  // Tap a pane to read the session out of it. The <title> in the markup
+  // already does this on a desktop; a phone has no hover, and this is the
+  // whole claim the window makes - that it is a record you can read.
+  win.addEventListener('click', (e) => {
+    const g = e.target && e.target.closest ? e.target.closest('.rz-pane[data-at]') : null;
+    if (!g) return;
+    const when = new Date(Number(g.dataset.at));
+    const mins = Number(g.dataset.m) || 0;
+    const stopped = g.dataset.clear === '1';
+    read.textContent = `${when.toLocaleString(S.lang === 'hu' ? 'hu-HU' : 'en-GB', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${t('rz.minutes', { n: mins })}${stopped ? ` · ${t('rz.stoppedEarly')}` : ''}`;
+    win.querySelectorAll('.rz-pane.sel').forEach((x) => x.classList.remove('sel'));
+    g.classList.add('sel');
+  });
   const stage = h('div', { class: 'rz-stage' },
-    h('div', { class: 'rz-window', html: rosetteArt() }),
+    win,
+    read,
     h('div', { class: 'isl-badge' },
       h('div', { class: 'isl-lvl' }, h('small', null, t('isl.level')), h('b', null, String(L.level))),
       h('div', null, h('div', { class: 'isl-title' }, L.title),
@@ -114,6 +130,7 @@ function renderIsland() {
     h('div', { class: 'isl-gemcount' }, h('b', null, `${pr.panes}`), ' ', t('rz.panesShort')));
   return [
     head(t('nav.island'), t('rz.title'), t('rz.sub'),
+      h('button', { class: 'btn', 'data-fid': 'rz-save', onclick: (e) => saveRosette(e.currentTarget) }, icon('download'), t('rz.save')),
       (S.settings.hiddenNav || []).includes('ranks') ? null : h('button', { class: 'btn', onclick: () => go('ranks') }, icon('ranks'), t('nav.ranks'))),
     h('div', { class: 'card isl-card' }, stage),
     h('div', { class: 'grid g2', style: { marginTop: '16px' } },
@@ -130,6 +147,63 @@ function renderIsland() {
 }
 
 function refreshIsland() { /* the window is plain markup: the usual re-render covers it */ }
+
+/**
+ * The window, as a picture to keep or post.
+ *
+ * It is the one thing in the app worth showing anyone, and a screenshot of a
+ * screen is a screenshot of a screen - so it renders at a decent size, on its
+ * own background, with the count on it. currentColor has to be resolved by
+ * hand first: inside an <img> there is no document for it to inherit from, so
+ * a one-colour theme would otherwise come out black on black.
+ */
+async function saveRosette(btn) {
+  const host = document.querySelector('.rz-window svg');
+  if (!host) return;
+  const was = btn ? btn.textContent : '';
+  try {
+    const ink = getComputedStyle(host).color || '#fff';
+    const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#0d0f16';
+    const clone = host.cloneNode(true);
+    clone.setAttribute('style', `color:${ink}`);
+    clone.querySelectorAll('title').forEach((n) => n.remove());
+    const SIZE = 1400;
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error('img'));
+      i.src = url;
+    });
+    const c = document.createElement('canvas');
+    c.width = SIZE;
+    c.height = SIZE + 110;
+    const g = c.getContext('2d');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, SIZE, SIZE);
+    const pr = ROSETTE.progress(panes().length);
+    g.fillStyle = ink;
+    g.globalAlpha = 0.85;
+    g.font = '600 42px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillText(`${pr.panes} ${t('rz.panesShort')} · ${pr.rings} ${t(pr.rings === 1 ? 'rz.rings1' : 'rz.rings')}`, SIZE / 2, SIZE + 34);
+    g.globalAlpha = 0.45;
+    g.font = '400 30px system-ui, sans-serif';
+    g.fillText('Halyra Focus', SIZE / 2, SIZE + 80);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `halyra-rosette-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(t('rz.saved'), 'ok');
+  } catch (e) {
+    toast(t('err.generic'), 'error');
+  } finally {
+    if (btn && was) btn.textContent = was;
+  }
+}
 
 let lastCelebrated = 0;
 function celebrateLevel() {
