@@ -124,21 +124,25 @@ async function head(url) {
         blocked = await page.evaluate(() => document.querySelectorAll('#city-labels .c-label.blocked').length);
       }
       check(`${short} focus mode locks the distraction buildings`, blocked >= 4, `${blocked} locked`);
-      // Your island: one section, one island, mounted when it comes into view.
+      // The rose window: drawn by the app's own module, and filled by the
+      // scroll. Both halves matter - that it drew at all, and that scrolling
+      // past it actually puts more glass in, which is the whole claim.
       const story = await page.evaluate(async () => {
         const sec = document.getElementById('story');
         if (!sec) return { missing: true };
-        sec.scrollIntoView({ block: 'center' });
-        for (let i = 0; i < 20; i += 1) {
-          if (sec.classList.contains('is-3d') || sec.classList.contains('no3d')) break;
-          await new Promise((r) => setTimeout(r, 400));
-        }
+        const count = () => sec.querySelectorAll('.rzw-stage .rz-pane').length;
+        const stage = sec.querySelector('.rzw-stage');
+        stage.scrollIntoView({ block: 'end' }); // the window sits at the bottom of the screen
+        await new Promise((r) => setTimeout(r, 700));
+        const early = count();
+        stage.scrollIntoView({ block: 'center' }); // and now in the middle of it
         await new Promise((r) => setTimeout(r, 900));
-        const r = { gl: sec.classList.contains('is-3d'), no3d: sec.classList.contains('no3d'), level: document.getElementById('hud-n').textContent, gems: document.getElementById('hud-gems').textContent };
+        const r = { early, late: count(), rings: document.getElementById('hud-gems').textContent, level: document.getElementById('hud-n').textContent };
         scrollTo(0, 0);
         return r;
       });
-      check(`${short} your island renders (${story.gl ? '3D' : 'still picture'})`, (story.gl || story.no3d) && Number(story.level) > 20 && Number(story.gems) > 0, JSON.stringify(story));
+      check(`${short} the rose window fills as you scroll (${story.early} → ${story.late} panes)`,
+        story.late > story.early && story.late > 40 && Number(story.rings) > 0, JSON.stringify(story));
       // The Christmas look switches both ways and is remembered.
       const xm = await page.evaluate(async () => {
         const b = document.getElementById('season-btn');

@@ -1,0 +1,12 @@
+{
+  "base": "/",
+  "version": "1.7.0",
+  "ok": false,
+  "results": [
+    {
+      "name": "Website is online",
+      "ok": false,
+      "detail": "/ → 0"
+    }
+  ]
+}

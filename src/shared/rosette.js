@@ -72,8 +72,13 @@
   // The colour of an hour. Not buckets: the stops are interpolated, so a
   // window built at the same time every day is one shade, and a life that
   // drifts across the day shows that drift.
+  // Dawn needs its own stops. Blue at 6 and amber at 7.5 are nearly opposite
+  // on the colour wheel, so interpolating straight between them sends the
+  // hour through green - which is both ugly and a lie about what that hour
+  // looks like. Going up through violet and rose is the way the sky actually
+  // does it, and it mirrors the dusk stops below.
   const HOURS = [
-    [0, 258, 52, 30], [4, 232, 46, 33], [6, 205, 44, 44], [7.5, 32, 72, 56],
+    [0, 258, 52, 30], [4, 232, 46, 33], [6, 205, 44, 44], [6.6, 272, 48, 48], [7, 326, 58, 54], [7.5, 32, 72, 56],
     [11, 45, 78, 58], [14, 40, 70, 54], [17, 18, 68, 50], [19.5, 338, 52, 42],
     [21, 285, 46, 36], [24, 258, 52, 30],
   ];

@@ -357,8 +357,8 @@ module.exports = async function selftest(ctx) {
     await js("(() => { const b = document.querySelector('.chat-back'); if (b) b.click(); return true; })()");
     await js("document.querySelectorAll('.nav-btn')[3].click(); true");
     await sleep(500);
-    log('Forest & city card renders in Stats', await js("!!document.querySelector('.card.garden')"));
-    await shot('10-stats-forest');
+    log('Rosette card renders in Stats', await js("!!document.querySelector('.card.garden')"));
+    await shot('10-stats-rosette');
     await js("document.querySelectorAll('.nav-btn')[0].click(); true");
 
     // ---------------------------------------------------------------- always-on shield: no focus, SafeSearch, keywords

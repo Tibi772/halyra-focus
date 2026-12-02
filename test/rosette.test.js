@@ -25,13 +25,19 @@ test('the colour of a pane is the hour the work was done, not the hour it ended'
 
 test('the colour walks round the day without jumping', () => {
   // Buckets would mean two sessions nine minutes apart could be wildly
-  // different colours. The window should show drift, not steps.
+  // different colours. The window should show drift, not steps. Dawn is
+  // allowed to be the quickest stretch of the day, because it is: the sky
+  // goes from blue through violet and rose to amber inside ninety minutes,
+  // and the window would be lying if it crept through that at the same pace
+  // as the long gold afternoon.
   let prev = R.hourColour(0);
   for (let q = 1; q <= 96; q += 1) {
-    const c = R.hourColour((q / 4) % 24);
+    const at = (q / 4) % 24;
+    const c = R.hourColour(at);
     let d = Math.abs(c.h - prev.h);
     if (d > 180) d = 360 - d;
-    assert.ok(d < 30, `jump of ${Math.round(d)}° at ${q / 4}:00`);
+    const limit = at > 5.9 && at < 7.6 ? 45 : 30;
+    assert.ok(d < limit, `jump of ${Math.round(d)}° at ${q / 4}:00`);
     prev = c;
   }
   // And it closes the loop at midnight.
@@ -205,4 +211,21 @@ test('the frame closes in on a young window and opens as it fills', () => {
     assert.ok(b.every((v) => Number.isFinite(v)), 'the box is numbers');
     assert.ok(Math.abs(b[0] + b[2] / 2 - 100) < 0.01, 'and stays centred on the window');
   }
+});
+
+test('no hour of the day comes out green', () => {
+  // Blue at six and amber at half seven sit nearly opposite on the colour
+  // wheel, so a straight interpolation between them travels through green.
+  // The window claims its colours are the hours of the day; a green pane at
+  // dawn would make that claim false, and look wrong besides.
+  for (let h = 0; h < 24; h += 0.1) {
+    const c = R.hourColour(h);
+    assert.ok(!(c.h > 80 && c.h < 170), `hour ${h.toFixed(1)} came out green (${Math.round(c.h)})`);
+    assert.ok(c.h >= 0 && c.h < 360 && c.s > 0 && c.l > 0, `hour ${h.toFixed(1)} is a real colour`);
+  }
+  // Dawn climbs through violet and rose, the way the sky does it.
+  assert.ok(R.hourColour(6.8).h > 260, 'violet before sunrise');
+  assert.ok(R.hourColour(7.2).h > 300, 'rose at sunrise');
+  // Midnight is the same colour from either side.
+  assert.equal(Math.round(R.hourColour(0).h), Math.round(R.hourColour(23.999).h));
 });

@@ -167,27 +167,22 @@ function shot(page, name, alt, eager) {
   return `<div class="shot"><div class="bar"><i></i><i></i><i></i></div><img src="${asset(page.path, `shots/${name}-${page.lang}.webp`)}" alt="${esc(alt)}" width="1680" height="1140" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></div>`;
 }
 
-// ------------------------------------------------------------------ the scroll story (3D island) and feedback
-
-const STORY_ITEMS = ['oak', 'pine', 'house', 'birch', 'hut', 'cherry', 'oak', 'shop', 'pine', 'maple', 'windmill', 'oak', 'birch', 'house', 'cactus', 'tower', 'pine', 'cherry', 'oak',
-  'lighthouse', 'maple', 'bonsai', 'house', 'pine', 'castle', 'oak', 'palm', 'birch', 'shop', 'golden', 'rocket', 'cherry', 'pine', 'skyscraper', 'oak', 'maple', 'house', 'pine', 'birch', 'oak'];
+// ------------------------------------------------------------------ the scroll story (the rose window) and feedback
 
 function storySection(page, t) {
   const S = t.story;
-  const gems = LEVELS.gems({}, page.lang).map((g) => ({ id: g.id, shape: g.shape, color: g.color, name: g.name, desc: g.desc }));
   const titles = LEVELS.TITLES.map((x) => [x[0], page.lang === 'hu' ? x[2] : x[1]]);
-  const data = { items: STORY_ITEMS, gems, titles, level: 24 };
+  const data = { titles, level: 24, canvasLabel: S.canvasLabel, minutes: S.minutes };
   return `<section class="sec island-sec" id="story" aria-labelledby="story-h">
   <div class="wrap">
     <div class="sec-head center reveal"><div class="eyebrow">${S.eyebrow}</div><h2 id="story-h">${S.h2}</h2><p>${S.p}</p></div>
     <div class="island-grid">
       <div class="island-stage reveal">
-        <canvas class="story-canvas" role="img" aria-label="${esc(S.canvasLabel)}"></canvas>
-        <img class="story-fallback" src="${asset(page.path, `shots/island-${page.lang}.webp`)}" alt="" width="1680" height="1140" loading="lazy" decoding="async">
+        <div class="rzw-stage" role="img" aria-label="${esc(S.canvasLabel)}"></div>
         <div class="story-hud" aria-hidden="true">
-          <div class="hud-lvl"><small>${S.level}</small><b id="hud-n">24</b></div>
+          <div class="hud-lvl"><small>${S.level}</small><b id="hud-n">1</b></div>
           <div class="hud-main"><div class="hud-title" id="hud-title">${esc(titles[0][1])}</div><div class="hud-xp"><i id="hud-xp"></i></div></div>
-          <div class="hud-gems">💎 <b id="hud-gems">0</b>/${gems.length}</div>
+          <div class="hud-gems">${S.ringsIcon || '◍'} <b id="hud-gems">0</b>/8</div>
         </div>
         <div class="story-hint" aria-hidden="true">${S.hint} ✦</div>
       </div>
@@ -364,6 +359,7 @@ ${footer(page, t)}
 <script type="application/json" id="egg-text">${JSON.stringify(t.eggs).replace(/</g, '\\u003c')}</script>
 <script src="${asset(page.path, 'site.js')}?v=${VERSION}" defer></script>
 <script src="${asset(page.path, 'world.js')}?v=${VERSION}" defer></script>
+<script src="${asset(page.path, 'rosette.js')}?v=${VERSION}" defer></script>
 <script src="${asset(page.path, 'story.js')}?v=${VERSION}" defer></script>
 </body>
 </html>
@@ -431,6 +427,9 @@ function write(rel, content) {
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.cpSync(path.join(SRC, 'assets'), path.join(OUT, 'assets'), { recursive: true });
+// The page draws the rose window with the app's own module, so what is shown
+// here is exactly what the app draws - the marketing cannot drift from it.
+fs.copyFileSync(path.join(SRC, '..', 'src', 'shared', 'rosette.js'), path.join(OUT, 'assets', 'rosette.js'));
 
 for (const page of PAGES) {
   const t = T[page.lang];
