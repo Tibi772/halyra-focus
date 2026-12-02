@@ -71,7 +71,7 @@ function defaults(lang = 'en') {
       aiName: 'Halyra',
       aiTone: 'friendly',
       aiAbout: '',
-      aiCity: '',
+      city: '',
       lbOn: false,
       lbName: '',
       lbEmoji: '🦊',
@@ -97,7 +97,6 @@ function defaults(lang = 'en') {
       strictBlocksTools: false,
       pinHash: null,
       pinSalt: null,
-      aiKeyEnc: null,
       onboarded: false,
     },
   };
@@ -253,11 +252,11 @@ function sanitizeSettings(input, base) {
     season: pick(i.season, b.season, ['auto', 'full', 'subtle', 'off', 'on'], 'auto'),
     // Menu items the user doesn't want to see (focus and settings always stay).
     hiddenNav: Array.isArray(i.hiddenNav) ? [...new Set(i.hiddenNav.filter((x) => NAV_HIDEABLE.includes(x)))] : (Array.isArray(b.hiddenNav) ? b.hiddenNav : []),
-    // How Halyra AI talks to you.
+    // How the assistant talks to you.
     aiName: cleanName(i.aiName, b.aiName || 'Halyra'),
     aiTone: pick(i.aiTone, b.aiTone, ['friendly', 'brief', 'coach', 'funny', 'formal'], 'friendly'),
     aiAbout: typeof i.aiAbout === 'string' ? i.aiAbout.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').slice(0, 600) : (b.aiAbout || ''),
-    aiCity: typeof i.aiCity === 'string' ? i.aiCity.replace(/[^\p{L}\p{N} ,.'-]/gu, '').slice(0, 60) : (b.aiCity || ''),
+    city: typeof i.city === 'string' ? i.city.replace(/[^\p{L}\p{N} ,.'-]/gu, '').slice(0, 60) : (b.city || ''),
     // Leaderboard (opt-in, needs an account).
     lbOn: bool(i.lbOn, b.lbOn === true),
     lbName: typeof i.lbName === 'string' ? i.lbName.replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 24) : (b.lbName || ''),
@@ -279,7 +278,6 @@ function sanitizeSettings(input, base) {
     // The PIN and the AI key are only changed through their own IPC calls, never through setConfig.
     pinHash: b.pinHash,
     pinSalt: b.pinSalt,
-    aiKeyEnc: b.aiKeyEnc || null,
     onboarded: bool(i.onboarded, b.onboarded),
   };
 }
@@ -305,13 +303,17 @@ function normalizeLoaded(raw, lang) {
     lists: Array.isArray(raw.lists) ? raw.lists : d.lists,
     schedules: Array.isArray(raw.schedules) ? raw.schedules : d.schedules,
     customThemes: Array.isArray(raw.customThemes) ? raw.customThemes : [],
-    settings: raw.settings || {},
+    // The town for the weather answer used to be filed under the AI, because
+    // the AI used to be what answered. Carried over so nobody has to type it
+    // again; the old name is then gone for good.
+    settings: raw.settings && raw.settings.aiCity && !raw.settings.city
+      ? { ...raw.settings, city: raw.settings.aiCity }
+      : (raw.settings || {}),
   });
   if (raw.settings && typeof raw.settings.pinHash === 'string' && typeof raw.settings.pinSalt === 'string') {
     merged.settings.pinHash = raw.settings.pinHash;
     merged.settings.pinSalt = raw.settings.pinSalt;
   }
-  if (raw.settings && typeof raw.settings.aiKeyEnc === 'string') merged.settings.aiKeyEnc = raw.settings.aiKeyEnc.slice(0, 4000);
   const s = raw.session;
   merged.session = s && typeof s.endsAt === 'number' && typeof s.startedAt === 'number'
     ? {

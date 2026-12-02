@@ -41,22 +41,22 @@ function fakeApp(lang = 'en') {
 }
 
 test('offline: understands common commands in English and Hungarian', () => {
-  let o = A.offline('block youtube.com/shorts and reddit for 2 hours strict', 'en');
+  let o = A.parse('block youtube.com/shorts and reddit for 2 hours strict', 'en');
   assert.equal(o.calls[0].name, 'block_sites');
   assert.deepEqual(o.calls[0].input.sites.sort(), ['reddit.com', 'youtube.com/shorts']);
   assert.equal(o.calls[1].name, 'start_focus');
   assert.equal(o.calls[1].input.minutes, 120);
   assert.equal(o.calls[1].input.mode, 'strict');
-  o = A.offline('Indíts 50 perc fókuszt szigorúan', 'hu');
+  o = A.parse('Indíts 50 perc fókuszt szigorúan', 'hu');
   assert.equal(o.calls[0].name, 'start_focus');
   assert.equal(o.calls[0].input.minutes, 50);
   assert.equal(o.calls[0].input.mode, 'strict');
-  o = A.offline('Tiltsd le a tiktokot másfél órára', 'hu');
+  o = A.parse('Tiltsd le a tiktokot másfél órára', 'hu');
   assert.equal(o.calls[0].name, 'block_sites');
   assert.deepEqual(o.calls[0].input.sites, ['tiktok.com']);
-  assert.equal(A.offline('mennyit fókuszáltam ezen a héten?', 'hu').calls[0].name, 'get_stats');
-  assert.equal(A.offline('növessz fenyőt', 'hu').calls[0].input.item, 'pine');
-  assert.equal(A.offline('what is the capital of France?', 'en').handled, false);
+  assert.equal(A.parse('mennyit fókuszáltam ezen a héten?', 'hu').calls[0].name, 'get_stats');
+  assert.equal(A.parse('növessz fenyőt', 'hu').calls[0].input.item, 'pine');
+  assert.equal(A.parse('what is the capital of France?', 'en').handled, false);
   assert.equal(A.parseMinutes(' fel ora '), 30);
   assert.equal(A.parseMinutes(' 1,5 ora '), 90);
 });
@@ -95,14 +95,29 @@ test('tools: block sites, start, extend, lists, schedules, limits', async () => 
   assert.equal((await A.runTool(ctx, 'set_grow', { item: 'pine' })).ok, true);
   const st = await A.runTool(ctx, 'get_status', {});
   assert.ok(st.blocking && st.lists.length >= 6);
-  assert.ok(A.TOOLS.every((t) => t.name && t.input_schema && t.input_schema.type === 'object'));
+  // Every name the parser can produce must be one runTool actually handles -
+  // a typo there would be a command that looks understood and does nothing.
+  const names = new Set();
+  for (const sentence of ['block youtube.com for 30 minutes', 'start 50 min focus', 'stop', 'extend 10 min',
+    'how much did I focus?', 'what level am I?', 'what should I block?', 'help', 'dark theme',
+    'block reddit.com on weekdays 9-17', '30 minutes a day for reddit.com', 'remember: exams in January']) {
+    for (const c of (A.parse(sentence, 'en', ctx).calls || [])) names.add(c.name);
+  }
+  assert.ok(names.size >= 10, `expected the parser to reach most tools, got ${[...names].join(', ')}`);
+  for (const n of names) {
+    const r = await A.runTool(ctx, n, {});
+    // Getters answer with data and no ok flag; what must never come back is
+    // "unknown tool", which is what a name only the parser knows looks like.
+    assert.ok(r, `${n}: runTool returned nothing`);
+    assert.ok(!(r.error && /unknown tool/i.test(r.error)), `${n}: runTool does not handle it`);
+  }
 });
 
-test('flexible blocks can be stopped by the AI', async () => {
+test('flexible blocks can be stopped by the assistant', async () => {
   const ctx = fakeApp('hu');
   await A.runTool(ctx, 'start_focus', { minutes: 20, mode: 'flexible' });
   assert.equal((await A.runTool(ctx, 'stop_focus', {})).ok, true);
   assert.equal(ctx.config().session, null);
-  const reply = A.offlineReply('hu', [{ name: 'stop_focus', result: { ok: true } }]);
+  const reply = A.reply('hu', [{ name: 'stop_focus', result: { ok: true } }]);
   assert.match(reply, /Leállítva/);
 });

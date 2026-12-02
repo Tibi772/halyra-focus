@@ -25,7 +25,7 @@ const en = {
 <li>Your block lists, schedules, settings and statistics are stored only on your computer, in the app’s own folder.</li>
 <li>Website blocking writes the domains you choose into your computer’s hosts file through a local helper. Nothing is sent over the internet.</li>
 <li>To block apps, the app looks at the list of running programs on your computer. This list never leaves your computer.</li>
-<li>The app does not connect to the internet by itself. The only exception is the AI, and only when you use it: the text you type into Halyra AI, the style studio or the smart setup is sent to Google’s Gemini API — through Halyra’s server if you are signed in, or straight from your computer if you added your own key — to produce the answer. Nothing else is ever sent.</li>
+<li>The app does not connect to the internet by itself. The assistant, the style studio and the smart setup all run on your computer: what you type into them never leaves it. The only things that go anywhere are the ones you ask for — signing in and syncing your own settings between your devices, the leaderboard if you turn it on, and the weather if you ask for it.</li>
 <li>Opening a link (for example to this website) happens in your browser.</li>
 <li>Daily limits count how long a list’s apps run and, on a Mac, read the address of the front browser tab (only after you allow it). This is used only to count time on your computer and is never sent anywhere.</li>
 </ul>
@@ -136,7 +136,7 @@ const hu = {
 <li>A tiltólistáid, időzítéseid, beállításaid és statisztikáid csak a gépeden, az app saját mappájában tárolódnak.</li>
 <li>A weboldal-tiltás a kiválasztott domaineket egy helyi segédprogramon keresztül a géped hosts fájljába írja. Semmi nem megy ki az internetre.</li>
 <li>Az appok tiltásához az app a gépeden futó programok listáját nézi. Ez a lista soha nem hagyja el a gépedet.</li>
-<li>Az app magától nem csatlakozik az internethez. Az egyetlen kivétel az AI, és az is csak akkor, ha használod: a Halyra AI-ba, a stílusstúdióba vagy az okos beállításba írt szöveg a Google Gemini API-jához kerül — belépve a Halyra szerverén át, saját kulccsal közvetlenül a gépedről —, hogy elkészüljön a válasz. Semmi más nem megy el.</li>
+<li>Az app magától nem csatlakozik az internethez. Az asszisztens, a stílusstúdió és az okos beállítás mind a te gépeden fut: amit beírsz, nem hagyja el a gépet. Csak az megy el, amit te kérsz — a belépés és a saját beállításaid szinkronja az eszközeid között, a ranglista, ha bekapcsolod, és az időjárás, ha rákérdezel.</li>
 <li>Ha megnyitsz egy linket (például ezt a weboldalt), az a böngésződben történik.</li>
 <li>A napi keret méri, mennyi ideig futnak a lista appjai, és Macen (csak az engedélyed után) kiolvassa az elöl lévő böngészőlap címét. Ezt csak az idő számolására használja a gépeden, és sehova nem küldi el.</li>
 </ul>

@@ -65,28 +65,6 @@ jobs:
             echo "::error::the public key can read other people's rows"
             exit 1
           fi
-      - name: The AI endpoint is deployed, keyed, and refuses anonymous callers
-        run: |
-          URL=$(node -p "require('./src/shared/cloud.json').url")
-          KEY=$(node -p "require('./src/shared/cloud.json').anonKey")
-          code=$(curl -s -o body.txt -w '%{http_code}' -X POST "$URL/functions/v1/halyra-ai" -H "apikey: $KEY" -H 'content-type: application/json' -d '{}')
-          body=$(cat body.txt)
-          echo "status $code: $body"
-          # 404 would mean it was never deployed at all.
-          if [ "$code" = "404" ]; then echo "::error::the AI function is not deployed"; exit 1; fi
-          # 2xx would mean it answers anyone, putting the AI bill on whoever
-          # asks first.
-          if [ "$code" -lt 400 ]; then echo "::error::the AI function answers callers who are not signed in"; exit 1; fi
-          # 503 is the function saying it has no Gemini key. Not a failure -
-          # the key is deliberately set by hand - but it must not be mistaken
-          # for "refuses anonymous callers", which is what a bare status check
-          # would have called it. Said out loud on every run until it is set.
-          if [ "$code" = "503" ]; then
-            echo "::warning::the AI has no key on the server yet (GEMINI_API_KEY in Supabase). Until it is set, the app tells users to use their own Google AI Studio key."
-          else
-            echo "the AI function is deployed, has a key, and turns away callers who are not signed in"
-          fi
-
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 20

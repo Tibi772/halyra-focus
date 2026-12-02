@@ -18,7 +18,7 @@ const platform = require('./platform');
 const procwatch = require('./procwatch');
 const stylegen = require('../core/stylegen');
 const coach = require('../core/coach');
-const ai = require('./ai');
+const secrets = require('./secrets');
 const sync = require('../core/sync');
 const { CloudClient } = require('./cloud');
 const webusage = require('../core/webusage');
@@ -66,7 +66,7 @@ let lastEval = null;
 let lastHostsKey = null;
 let guard = null; // browser tabs / policy (computers)
 let lastGrown = null;
-let chatLog = null; // Halyra AI conversation [{role, text, sources?, actions?, at}] (kept on this device only)
+let chatLog = null; // assistant conversation [{role, text, actions?, at}] - this device only, never sent anywhere
 let chatBusy = false; // the latest finished / withered grow item, for the UI's celebration
 let blockPage = null; // local block page server { url, port }
 // `failingSince` is when website blocking last started looking inactive while a
@@ -145,7 +145,7 @@ function cloudStore() {
   const file = path.join(app.getPath('userData'), 'account.json');
   return {
     load() {
-      try { const raw = fs.readFileSync(file, 'utf8'); const dec = ai.decryptKey(raw.trim()); return dec ? JSON.parse(dec) : null; } catch (_) { return null; }
+      try { const raw = fs.readFileSync(file, 'utf8'); const dec = secrets.decrypt(raw.trim()); return dec ? JSON.parse(dec) : null; } catch (_) { return null; }
     },
     save(session) {
       try {
@@ -153,7 +153,7 @@ function cloudStore() {
         // No OS keychain means no signed-in session kept on disk: it is a
         // bearer token, and storing it in the clear would be worse than
         // asking the person to sign in again.
-        const enc = ai.encryptKey(JSON.stringify(session));
+        const enc = secrets.encrypt(JSON.stringify(session));
         if (enc) fs.writeFileSync(file, enc); else fs.rmSync(file, { force: true });
       } catch (_) { /* ignore */ }
     },
@@ -301,9 +301,7 @@ function spendEarned(listId, minutes) {
   return { ok: true };
 }
 
-// ------------------------------------------------------------------ Halyra AI
-
-function aiKey() { return ai.decryptKey(config.settings.aiKeyEnc); }
+// ------------------------------------------------------------------ assistant
 
 function chatFile() { return path.join(app.getPath('userData'), 'assistant.json'); }
 function chatHistory() {
@@ -311,13 +309,6 @@ function chatHistory() {
   return chatLog;
 }
 function saveChat() { try { fs.writeFileSync(chatFile(), JSON.stringify({ log: chatLog || [] })); } catch (_) { /* ignore */ } }
-
-/** How Halyra AI answers right now: the user's key, Halyra's server (signed in), or offline. */
-function aiMode() {
-  if (aiKey()) return 'key';
-  if (CLOUD_CONF.url && CLOUD_CONF.ai !== false && cloud && cloud.signedIn()) return 'cloud';
-  return 'offline';
-}
 
 function assistantCtx() {
   return {
@@ -334,47 +325,34 @@ function assistantCtx() {
     knownApps: () => [...(installedAppsCache || []), ...PRESETS.flatMap((p) => p.apps || [])],
     helperInstalled: () => hostsState.installed,
     cleanKeywords: (k) => cfgLib.cleanKeywords(k),
-    weather: (place) => assistant.weather(fetchJson, place, { lang: lang(), city: config.settings.aiCity }),
+    weather: (place) => assistant.weather(fetchJson, place, { lang: lang(), city: config.settings.city }),
     levels: () => levelState(Date.now()),
     wallet: () => walletBalance(),
     spendEarned: (id, m) => spendEarned(id, m),
-    makeTheme: async (describe) => {
-      const key = aiKey();
-      if (key) { try { const spec = await ai.styleSpec(key, describe); if (spec && stylegen.fromHex(spec.accent) && stylegen.fromHex(spec.bg)) return stylegen.fromSpec({ ...spec, name: spec.name || describe }, { prompt: describe }); } catch (_) { /* fall back */ } }
-      return stylegen.generate(describe, 0);
-    },
+    makeTheme: (describe) => stylegen.generate(describe, 0),
+    insights: () => currentInsights(Date.now()),
   };
 }
 
-async function askAssistant(text, history) {
+/**
+ * Answers what the person typed, here on this machine.
+ *
+ * Everything the assistant can do, it does by reading this app's own state and
+ * calling the same functions the buttons call - so nothing typed here is sent
+ * anywhere, and nothing it does can weaken a locked block. What it cannot
+ * parse, it says so about, and offers what it does know about this person.
+ */
+async function askAssistant(text) {
   const ctx = assistantCtx();
-  const mode = aiMode();
-  if (mode !== 'offline') {
-    const transport = mode === 'key' ? { kind: 'key', key: aiKey() } : { kind: 'proxy', url: `${String(CLOUD_CONF.url).replace(/\/+$/, '')}/functions/v1/halyra-ai`, token: await cloud.token(), anonKey: CLOUD_CONF.anonKey };
-    const messages = [];
-    for (const m of history.slice(-16)) {
-      if (!m.text) continue;
-      const role = m.role === 'assistant' ? 'assistant' : 'user';
-      if (messages.length && messages[messages.length - 1].role === role) messages[messages.length - 1].content += `\n\n${m.text}`;
-      else messages.push({ role, content: m.text });
-    }
-    while (messages.length && messages[0].role !== 'user') messages.shift();
-    messages.push({ role: 'user', content: text });
-    try {
-      const r = await ai.chat(transport, { system: assistant.systemPrompt(ctx), messages, tools: assistant.TOOLS, webSearch: assistant.WEB_SEARCH, run: (name, input) => assistant.runTool(ctx, name, input) });
-      return { text: r.text, sources: r.sources, actions: r.actions.filter((a) => !/^get_/.test(a.name)).map((a) => ({ name: a.name, ok: a.result && a.result.ok !== false })), via: mode };
-    } catch (e) {
-      // The account server isn't set up yet, or the AI allowance is used up:
-      // still do the basic commands offline (other questions show the error).
-      if (mode !== 'cloud' || !['noProxy', 'network', 'timeout', 'quota', 'quotaFree'].includes(e.code)) throw e;
-      if (/^quota/.test(e.code) && !assistant.offline(text, lang()).handled) throw e;
-    }
-  }
-  const o = assistant.offline(text, lang());
-  if (!o.handled) return { text: assistant.offlineHelp(lang()), via: 'offline' };
+  const o = assistant.parse(text, lang(), ctx);
+  if (!o.handled) return { text: assistant.notUnderstood(ctx, text), via: 'local' };
   const results = [];
   for (const c of o.calls) results.push({ name: c.name, result: await assistant.runTool(ctx, c.name, c.input) });
-  return { text: assistant.offlineReply(lang(), results), actions: results.filter((r) => !/^get_/.test(r.name)).map((r) => ({ name: r.name, ok: r.result && r.result.ok !== false })), via: 'offline' };
+  return {
+    text: assistant.reply(lang(), results),
+    actions: results.filter((r) => !/^get_/.test(r.name)).map((r) => ({ name: r.name, ok: r.result && r.result.ok !== false })),
+    via: 'local',
+  };
 }
 
 function deviceName() {
@@ -496,8 +474,8 @@ function notify(title, body, level = 'quiet') {
 }
 
 function publicSettings() {
-  const { pinHash, pinSalt, aiKeyEnc, ...rest } = config.settings;
-  return { ...rest, hasPin: Boolean(pinHash), hasAiKey: Boolean(aiKeyEnc) };
+  const { pinHash, pinSalt, ...rest } = config.settings;
+  return { ...rest, hasPin: Boolean(pinHash) };
 }
 
 function activeCustomTheme() {
@@ -554,8 +532,6 @@ function fullState() {
     gemEvent: lastGem && now - lastGem.at < 60000 ? lastGem : null,
     customThemes: (config.customThemes || []).map((t) => ({ ...t, vars: stylegen.cssVars(t) })),
     insights: currentInsights(now),
-    aiModel: ai.MODEL,
-    aiMode: aiMode(),
     cloud: cloudPublic(),
     lastGrown,
     usage: usageNow(now),
@@ -1439,25 +1415,16 @@ function ipc() {
     return { ...res, state: fullState() };
   });
 
-  // ---------------------------------------------------------------- AI & coach
-  handle('style:generate', async ({ prompt, seed }) => {
+  // ---------------------------------------------------------------- look & coach
+  handle('style:generate', ({ prompt, seed }) => {
     const text = String(prompt || '').trim().slice(0, 200);
     if (!text) return { ok: false, error: 'generic' };
-    const key = aiKey();
-    if (key && !seed) {
-      try {
-        const spec = await ai.styleSpec(key, text);
-        if (spec && stylegen.fromHex(spec.accent) && stylegen.fromHex(spec.bg)) {
-          const theme = stylegen.fromSpec({ ...spec, name: spec.name || text }, { prompt: text });
-          return { ok: true, source: 'ai', theme: { ...theme, vars: stylegen.cssVars(theme) } };
-        }
-      } catch (e) {
-        const theme = stylegen.generate(text, seed || 0);
-        return { ok: true, source: 'offline', aiError: e.code || 'apiError', theme: { ...theme, vars: stylegen.cssVars(theme) } };
-      }
-    }
+    // Read here, not asked of anything: the words decide the hue, the mood
+    // words decide how dark and how saturated, and the seed gives another take
+    // on the same words. It answers in the same instant every time, including
+    // with no connection.
     const theme = stylegen.generate(text, seed || 0);
-    return { ok: true, source: 'offline', theme: { ...theme, vars: stylegen.cssVars(theme) } };
+    return { ok: true, theme: { ...theme, vars: stylegen.cssVars(theme) } };
   });
   handle('style:preview', ({ theme }) => {
     const clean = stylegen.sanitizeTheme(theme);
@@ -1475,21 +1442,6 @@ function ipc() {
     const settings = config.settings.theme === `custom:${id}` ? { theme: 'midnight' } : {};
     return { ...applyConfigChange({ customThemes: list, settings }), state: fullState() };
   });
-  handle('ai:setKey', async ({ key }) => {
-    const k = String(key || '').trim();
-    // Google AI Studio keys start with AIza; the old sk- form is no longer ours.
-    if (!/^AIza[\w-]{28,}$/.test(k)) return { ok: false, error: 'aiKeyFormat' };
-    try { await ai.complete(k, { system: 'Reply with OK.', prompt: 'OK?', maxTokens: 5, timeoutMs: 15000 }); } catch (e) {
-      if (e.code === 'invalidKey') return { ok: false, error: 'aiInvalid' };
-      if (e.code === 'network' || e.code === 'timeout') return { ok: false, error: 'aiNetwork' };
-    }
-    const enc = ai.encryptKey(k);
-    if (!enc) return { ok: false, error: 'aiNoVault' };
-    config.settings.aiKeyEnc = enc;
-    saveConfig();
-    return { ok: true, state: fullState() };
-  });
-  handle('ai:removeKey', () => { config.settings.aiKeyEnc = null; saveConfig(); return { ok: true, state: fullState() }; });
   handle('earn:spend', ({ listId, minutes }) => spendEarned(String(listId || ''), Number(minutes) || 0));
   handle('lb:board', ({ scope, groupId }) => lbCall(async () => {
     if (config.settings.lbOn) await lbReportNow(true).catch(() => {});
@@ -1524,9 +1476,9 @@ function ipc() {
     return { ok: true, state: fullState() };
   });
 
-  // ---------------------------------------------------------------- Halyra AI chat
-  handle('ai:chatGet', () => ({ log: chatHistory(), mode: aiMode() }));
-  handle('ai:chatReset', () => { chatLog = []; saveChat(); return { log: [], mode: aiMode() }; });
+  // ---------------------------------------------------------------- assistant
+  handle('ai:chatGet', () => ({ log: chatHistory() }));
+  handle('ai:chatReset', () => { chatLog = []; saveChat(); return { log: [] }; });
   handle('ai:chat', async ({ text }) => {
     const msg = String(text || '').trim().slice(0, 4000);
     if (!msg) return { ok: false, error: 'generic' };
@@ -1535,39 +1487,29 @@ function ipc() {
     const log = chatHistory();
     log.push({ role: 'user', text: msg, at: Date.now() });
     try {
-      const reply = await askAssistant(msg, log.slice(0, -1));
+      const reply = await askAssistant(msg);
       log.push({ role: 'assistant', at: Date.now(), ...reply });
     } catch (e) {
-      log.push({ role: 'assistant', at: Date.now(), error: e.code || 'apiError', text: '' });
+      log.push({ role: 'assistant', at: Date.now(), error: e.code || 'generic', text: '' });
     } finally {
       chatBusy = false;
     }
     chatLog = log.slice(-60);
     saveChat();
-    return { ok: true, log: chatLog, mode: aiMode(), state: fullState() };
+    return { ok: true, log: chatLog, state: fullState() };
   });
 
   handle('coach:suggest', async ({ goal }) => {
     const g = String(goal || '').trim().slice(0, 160);
     const lang0 = lang();
     const mapPresets = (presets) => config.lists.filter((l) => presets.includes(l.presetId)).map((l) => l.id);
-    const key = aiKey();
-    if (key && g) {
-      try {
-        const r = await ai.suggest(key, g, config.lists, lang0);
-        if (r && Array.isArray(r.listIds)) {
-          const listIds = r.listIds.filter((id) => config.lists.some((l) => l.id === id));
-          if (listIds.length) {
-            const pomo = r.pomodoro && r.pomodoro.work > 0 ? { work: Math.min(120, Math.max(5, r.pomodoro.work | 0)), brk: Math.min(30, Math.max(0, r.pomodoro.brk | 0)), cycles: Math.min(12, Math.max(1, r.pomodoro.cycles | 0)) } : null;
-            return { ok: true, source: 'ai', listIds, minutes: pomo ? null : Math.min(240, Math.max(10, Number(r.minutes) || 50)), pomodoro: pomo, mode: engine.MODES.includes(r.mode) ? r.mode : 'patient', reason: String(r.reason || '').slice(0, 300) };
-          }
-        }
-      } catch (_) { /* fall back to the offline coach */ }
-    }
-    const s0 = coach.suggestSetup(g, lang0);
+    // Built from what this person has actually done, not from a guess about
+    // people in general: the goal picks the shape, their own history adjusts
+    // the length and firmness to what they finish rather than what they set.
+    const s0 = coach.suggestSetup(g, lang0, { stats, now: Date.now() });
     let listIds = mapPresets(s0.presets);
     if (!listIds.length) listIds = config.lists.slice(0, 2).map((l) => l.id);
-    return { ok: true, source: 'offline', listIds, minutes: s0.minutes, pomodoro: s0.pomodoro, mode: s0.mode, reason: s0.reason };
+    return { ok: true, listIds, minutes: s0.minutes, pomodoro: s0.pomodoro, mode: s0.mode, reason: s0.reason, tailored: Boolean(s0.tailored) };
   });
   handle('coach:line', () => {
     const now = Date.now();

@@ -16,7 +16,7 @@ No account needed (optional email account syncs all devices). No tracking. MIT l
 | Sync | Optional Supabase account (`src/shared/cloud.json`, `docs/supabase.sql`): lists, schedules, styles, prefs and the running session sync across computers; locked blocks can't be weakened remotely |
 | Android | `android/` (Kotlin) + the desktop app's own logic and UI running in a WebView on shims (`src/mobile/`, packed by `tools/build-android-web.js`). A foreground service enforces a precomputed plan (`src/mobile/plan.js`): usage access + block screen for apps, a local DNS-only VPN for sites. CI tests it end to end on an emulator (`android/ci/`). |
 | Web app | `website-src/app/` → `/app/` on the site: PWA for phones/browsers, same account — start/extend blocks on all computers, edit sites & limits, toggle schedules |
-| AI | Halyra AI assistant (⌘K / Ctrl K): answers anything with web search and operates the app with tools (focus, lists, schedules, limits, shields, earned minutes) · Style studio (text → full theme, contrast-checked) · Focus coach. Basic commands work offline; runs on Google Gemini, through the account or the user’s own free Google AI Studio key. |
+| Assistant | Understands what you type and operates the app (⌘K / Ctrl K): focus, lists, apps, schedules, daily limits, shields, earned minutes, keywords, the look · Style studio (text → full theme, contrast-checked) · Focus coach. All of it runs on the user's machine: nothing typed leaves it, it answers with no connection, and there is no key, account or allowance. Suggestions come from the person's own last fortnight — what derails them and when, how long their sessions really run, how often they finish. |
 
 ## How blocking works
 

@@ -1,7 +1,11 @@
 'use strict';
-// The focus coach: smart setup suggestions from a goal, firm (but honest)
-// messages when you try to quit early, and insights from your own stats.
-// Everything here runs offline; the optional AI only refines suggestions.
+// The focus coach: setup suggestions, firm (but honest) messages when you try
+// to quit early, and what your own numbers say about you.
+//
+// All of it is worked out here, from this person's own history. That is not a
+// fallback for having no model - it is the better source: it knows how long
+// they actually last and how often they actually finish, which no amount of
+// general advice does. And it is theirs, so it never leaves the machine.
 const { normalize } = require('./stylegen');
 const { dayKey } = require('./stats');
 
@@ -25,6 +29,10 @@ const T = {
       plain: 'Not now. {left} left, then you’re free.',
       breakNow: 'Your break comes in {left}. Hold on until then.',
     },
+    modes: { flexible: 'Flexible', patient: 'Patient', strict: 'Locked' },
+    tailorShorter: 'Set to {min} minutes, not {was}: your sessions actually run about {min}. A block you finish beats a longer one you stop.',
+    tailorLonger: '{min} minutes — you have been going longer than {was} lately, so this matches what you already do.',
+    tailorFirmer: 'Set to {mode}, because {done} of your last {started} sessions got stopped early. Firmer is what makes the difference.',
     insightPeak: '{name} is your weak spot around {from}:00–{to}:00. Block it automatically at that time?',
     insightNoSchedule: 'You have no active schedule. Blocks that switch on by themselves beat willpower.',
     insightBest: 'Your best day this week was {day} with {time} of focus.',
@@ -52,6 +60,10 @@ const T = {
       plain: 'Most nem. Még {left}, és utána szabad vagy.',
       breakNow: 'A szüneted {left} múlva jön. Addig tarts ki.',
     },
+    modes: { flexible: 'Rugalmas', patient: 'Kivárós', strict: 'Zárolt' },
+    tailorShorter: '{min} perc lett, nem {was}: a te munkameneteid kb. {min} percesek. Egy befejezett tiltás többet ér, mint egy hosszabb, amit leállítasz.',
+    tailorLonger: '{min} perc — mostanában hosszabban bírod, mint {was}, szóval ez ahhoz illik, amit már amúgy is csinálsz.',
+    tailorFirmer: '{mode} lett, mert az utolsó {started} munkamenetedből {done} idő előtt leállt. A szigorúbb az, ami segít.',
     insightPeak: '{name} a gyenge pontod {from}:00 és {to}:00 között. Tiltsam automatikusan ilyenkor?',
     insightNoSchedule: 'Nincs aktív időzítésed. A magától bekapcsoló tiltás erősebb az akaraterőnél.',
     insightBest: 'A heted legjobb napja: {day}, {time} fókusz.',
@@ -76,8 +88,44 @@ const PROFILES = [
   { id: 'work', keys: ['munka', 'work', 'email', 'riport', 'report', 'prezentacio', 'presentation', 'excel', 'meeting', 'ugyfel', 'client', 'ajanlat', 'offer', 'projekt', 'project', 'szamla', 'invoice'], presets: ['social', 'video', 'news', 'shopping'], minutes: 50, mode: 'flexible' },
 ];
 
-/** Suggest a session for a goal. Returns preset ids; the caller maps them to lists. */
-function suggestSetup(goal, lang = 'en') {
+const FIRMER = { flexible: 'patient', patient: 'strict', strict: 'strict' };
+
+/**
+ * What this person's last fortnight says about how they work: how long their
+ * sessions really run, and how often they see one through. Null where there is
+ * not enough to say - two days of use is not a pattern, and a suggestion
+ * dressed up as personal when it is a guess is worse than a plain default.
+ */
+function habits(stats, nowMs) {
+  if (!stats || !stats.days) return null;
+  const longest = [];
+  let started = 0;
+  let finished = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const d = new Date(nowMs);
+    const v = stats.days[dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - i, 12).getTime())];
+    if (!v) continue;
+    if (v.longest) longest.push(v.longest);
+    started += v.sessions || 0;
+    finished += v.done || 0;
+  }
+  if (longest.length < 3 || started < 4) return null;
+  longest.sort((a, b) => a - b);
+  return {
+    typical: longest[Math.floor(longest.length / 2)],
+    started,
+    finished,
+    finishRate: finished / started,
+  };
+}
+
+/**
+ * Suggest a session for a goal. Returns preset ids; the caller maps them to
+ * lists. With `stats` it also fits the length and firmness to how this person
+ * actually works, and says so in the reason - a suggestion that cannot explain
+ * itself is just a number appearing in a box.
+ */
+function suggestSetup(goal, lang = 'en', { stats, now } = {}) {
   const words = ` ${normalize(goal)} `;
   let best = null;
   for (const p of PROFILES) {
@@ -85,14 +133,44 @@ function suggestSetup(goal, lang = 'en') {
     if (score && (!best || score > best.score)) best = { p, score };
   }
   const p = best ? best.p : { id: 'default', presets: ['social', 'video'], minutes: 50, mode: 'flexible' };
-  return {
+  const t = L(lang);
+  const out = {
     profile: p.id,
     presets: p.presets,
     minutes: p.minutes || null,
     pomodoro: p.pomodoro || null,
     mode: p.mode,
-    reason: L(lang)[p.id] || L(lang).default,
+    reason: t[p.id] || t.default,
+    tailored: false,
   };
+
+  const h = stats ? habits(stats, now || Date.now()) : null;
+  if (!h) return out;
+  const notes = [];
+
+  // Pomodoro is left alone: its whole point is the shape, not the length.
+  if (out.minutes) {
+    const fit = Math.max(20, Math.min(180, Math.round(h.typical / 5) * 5));
+    if (fit < out.minutes - 10) { notes.push(fill(t.tailorShorter, { min: fit, was: out.minutes })); out.minutes = fit; }
+    else if (fit > out.minutes + 20) { notes.push(fill(t.tailorLonger, { min: fit, was: out.minutes })); out.minutes = fit; }
+  }
+  // Stopping early again and again is the clearest signal there is that the
+  // current firmness is not doing anything.
+  if (h.finishRate < 0.6 && FIRMER[out.mode] !== out.mode) {
+    const firmer = FIRMER[out.mode];
+    notes.push(fill(t.tailorFirmer, { mode: t.modes && t.modes[firmer] ? t.modes[firmer] : firmer, done: h.started - h.finished, started: h.started }));
+    out.mode = firmer;
+  }
+  if (notes.length) {
+    // The profile's opening sentence states the length and firmness it would
+    // have picked, which now contradicts what was picked - so the tailored
+    // note replaces it rather than arguing with it. The rest of the profile
+    // text is about what gets blocked and why, which still holds.
+    const rest = out.reason.split(/(?<=\.)\s+/).slice(1).join(' ');
+    out.reason = [notes.join(' '), rest].filter(Boolean).join(' ');
+    out.tailored = true;
+  }
+  return out;
 }
 
 function fmtLeft(ms, lang) {
@@ -184,4 +262,4 @@ function insights(stats, config, nowMs, lang = 'en') {
   return out.slice(0, 4);
 }
 
-module.exports = { suggestSetup, coachLine, insights, PROFILES };
+module.exports = { suggestSetup, coachLine, insights, habits, PROFILES };

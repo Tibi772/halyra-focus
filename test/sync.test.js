@@ -12,11 +12,13 @@ const { CloudClient } = require('../src/main/cloud');
 const base = () => cfg.defaults('en');
 const NOW = new Date(2026, 10, 25, 14, 0, 0).getTime();
 
-test('sync: payload carries lists/schedules/session but never PIN, AI key or stats', () => {
+test('sync: payload carries lists/schedules/session but never a PIN, a secret or stats', () => {
   const c = base();
   c.settings.pinHash = 'secret';
   c.settings.pinSalt = 'salt';
-  c.settings.aiKeyEnc = 'enc:xyz';
+  // A setting the payload builder was never told about: it must be left out
+  // rather than passed through, whatever it is called.
+  c.settings.somethingPrivate = 'enc:xyz';
   c.session = { startedAt: NOW, endsAt: NOW + 3600000, listIds: [c.lists[0].id], mode: 'patient', pomodoro: null };
   const p = sync.buildPayload(c, 'dev-a', NOW);
   const json = JSON.stringify(p);

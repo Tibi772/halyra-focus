@@ -44,8 +44,6 @@ contextBridge.exposeInMainWorld('api', {
   previewStyle: call('style:preview'),
   saveStyle: call('style:save'),
   deleteStyle: call('style:delete'),
-  setAiKey: call('ai:setKey'),
-  removeAiKey: call('ai:removeKey'),
   coachSuggest: call('coach:suggest'),
   coachLine: call('coach:line'),
   applyInsight: call('insight:apply'),

@@ -12,7 +12,7 @@ const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.sql'));
 const sql = FILES.map((f) => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
 
 test('there is SQL to read in the first place', () => {
-  assert.ok(FILES.length >= 3, `expected the schema files, found ${FILES.join(', ')}`);
+  assert.ok(FILES.length >= 2, `expected the schema files, found ${FILES.join(', ')}`);
 });
 
 test('every table takes back the access Supabase grants by default', () => {
@@ -22,7 +22,7 @@ test('every table takes back the access Supabase grants by default', () => {
   // forgetting one line is invisible - which is exactly what happened to
   // halyra_ai_usage and halyra_plans.
   const tables = [...sql.matchAll(/create table if not exists\s+public\.(\w+)/g)].map((m) => m[1]);
-  assert.ok(tables.length >= 6, `expected the app's tables, found ${tables.join(', ')}`);
+  assert.ok(tables.length >= 4, `expected the app's tables, found ${tables.join(', ')}`);
   const missing = tables.filter((t) => {
     const re = new RegExp(`revoke all on\\s+(public\\.\\w+,\\s*)*public\\.${t}\\b[^;]*from[^;]*anon`, 'i');
     return !re.test(sql);
@@ -41,7 +41,7 @@ test('every function that runs as its owner pins its search path', () => {
   // call someone else's table or function, as its owner. These are the
   // functions the whole backend's authorisation rests on.
   const fns = [...sql.matchAll(/create or replace function\s+public\.(\w+)\s*\(([^)]*)\)([\s\S]*?)\sas\s\$\$/g)];
-  assert.ok(fns.length >= 8, `expected the app's functions, found ${fns.length}`);
+  assert.ok(fns.length >= 7, `expected the app's functions, found ${fns.length}`);
   for (const [, name, , head] of fns) {
     assert.match(head, /security definer/i, `${name}: not security definer (fine, but then this test needs updating)`);
     assert.match(head, /set search_path\s*=\s*public/i, `${name}: search_path is not pinned`);

@@ -327,13 +327,20 @@ module.exports = async function selftest(ctx) {
     log('Focus sounds card renders', await js("!!document.querySelector('.sound-bar')"));
     log('What grows during focus can be chosen', await js("!!document.querySelector('[data-fid=grow-change]') && !!document.querySelector('.ring-grow svg')"));
 
-    // ---------------------------------------------------------------- Halyra AI (offline mode on CI: no key)
+    // ---------------------------------------------------------------- assistant
     await js("document.querySelector('[data-fid=ai-open]').click(); true");
     const chatOk = await waitFor(() => js("!!document.querySelector('.chat-panel textarea')"), 8000);
     await js("(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = 'How much did I focus this week?'; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()");
     const replied = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].some((b) => /\\d/.test(b.textContent))"), 20000, 500);
-    log('Halyra AI opens and answers', chatOk && replied, await js("(document.querySelector('.chat-msgs') || {}).innerText || ''"));
-    await shot('09-halyra-ai');
+    log('Assistant opens and answers', chatOk && replied, await js("(document.querySelector('.chat-msgs') || {}).innerText || ''"));
+    // It also has to act, not only answer: this is the whole feature now that
+    // nothing is asked of a server.
+    await js("(() => { const i = document.querySelector('[data-fid=chat-in]'); i.value = 'block example-selftest.com for 5 minutes'; i.dispatchEvent(new Event('input')); document.querySelector('[data-fid=chat-send]').click(); return true; })()");
+    // The tick is in the reply only when the tool actually reported success,
+    // so this is the command having been carried out, not merely understood.
+    const acted = await waitFor(() => js("[...document.querySelectorAll('.msg.ai .bubble')].some((b) => /example-selftest\\.com/.test(b.textContent) && /\u2705/.test(b.textContent))"), 20000, 500);
+    log('Assistant carries out a typed command', acted, await js("(document.querySelector('.chat-msgs') || {}).innerText.slice(-200) || ''"));
+    await shot('09-assistant');
     await js("(() => { const b = document.querySelector('.chat-back'); if (b) b.click(); return true; })()");
     await js("document.querySelectorAll('.nav-btn')[3].click(); true");
     await sleep(500);

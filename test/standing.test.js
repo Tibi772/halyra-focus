@@ -221,7 +221,10 @@ test('assistant: protection, keywords and earned minutes go through the same rul
   const st = assistant.status({ ...ctx, helperInstalled: () => true });
   assert.equal(st.lists.find((l) => l.name === 'Games').kind, 'earn');
   assert.equal(st.lists.find((l) => l.name === 'Adult').safeSearch, true);
-  assert.ok(assistant.TOOLS.some((t) => t.name === 'set_list_protection'));
+  // Reachable by typing, not only by calling: a tool the parser cannot get to
+  // is a tool nobody can use.
+  assert.ok(assistant.parse('lock the "Games" list', 'en', ctx).calls.some((c) => c.name === 'set_list_protection'));
+  assert.ok(assistant.parse('zárold a "Games" listát', 'hu', ctx).calls.some((c) => c.name === 'set_list_protection'));
 });
 
 test('sync: the website cannot loosen always-on lists behind a PIN or a cool-down', () => {

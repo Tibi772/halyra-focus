@@ -1,66 +1,21 @@
 'use strict';
-// Halyra AI: a chat assistant that knows (almost) everything — through Gemini,
-// with web search for anything current — and can operate the app for you:
-// start / extend focus, block sites, build lists and schedules, set limits,
-// change the look and what grows. Every change goes through the same rules as
-// the UI, so it can never weaken a locked block.
-// Without an AI connection a small offline parser still understands the most
-// common commands in English and Hungarian.
+// The assistant: understands what you type and operates the app for you -
+// start or extend focus, block sites and apps, build lists, schedules and
+// daily limits, change the look and what grows.
+//
+// It runs here, on this machine. Nothing typed into it is sent anywhere, it
+// answers in the same instant with no connection, and there is no key to get
+// and no allowance to run out. What it understands is written down below
+// rather than guessed at, in English and Hungarian, so what it does is the
+// same today and in a year.
+//
+// Every change goes through runTool, which calls the same functions the
+// buttons call - so it can never weaken a locked block, and the rules live in
+// one place rather than two.
 const GROW = require('../shared/grow');
 
 const MODES = ['flexible', 'patient', 'strict'];
 const DAY = { sun: 0, sunday: 0, vasárnap: 0, mon: 1, monday: 1, hétfő: 1, tue: 2, tuesday: 2, kedd: 2, wed: 3, wednesday: 3, szerda: 3, thu: 4, thursday: 4, csütörtök: 4, fri: 5, friday: 5, péntek: 5, sat: 6, saturday: 6, szombat: 6 };
-
-// ------------------------------------------------------------------ tool schema
-// Written once, in the app's own shape; src/core/gemini.js translates it for the model.
-
-const TOOLS = [
-  { name: 'get_status', description: 'Current state of Halyra Focus: is a block running (until when, how strict), block lists with their sites/apps, schedules, daily limits, today\'s stats, what grows during focus, whether website blocking is installed. Call this before changing things.', input_schema: { type: 'object', properties: {} } },
-  { name: 'start_focus', description: 'Start a focus session that blocks the given lists on all the user\'s devices.', input_schema: { type: 'object', properties: {
-    minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'Length in minutes (ignored with pomodoro).' },
-    lists: { type: 'array', items: { type: 'string' }, description: 'Block list names or ids. Omit to use the user\'s usual lists.' },
-    mode: { type: 'string', enum: MODES, description: 'flexible = can stop any time; patient = must wait before stopping; strict = cannot stop early.' },
-    pomodoro: { type: 'object', properties: { work: { type: 'integer' }, brk: { type: 'integer' }, cycles: { type: 'integer' } } },
-    goal: { type: 'string', description: 'What the user works on (shown during the session).' },
-  } } },
-  { name: 'extend_focus', description: 'Add minutes to the running focus session.', input_schema: { type: 'object', properties: { minutes: { type: 'integer', minimum: 1, maximum: 240 } }, required: ['minutes'] } },
-  { name: 'stop_focus', description: 'Stop the running block. Only works for flexible blocks without a PIN; patient/strict blocks must be stopped by the user in the app (that is the point of them).', input_schema: { type: 'object', properties: {} } },
-  { name: 'block_sites', description: 'Add websites (youtube.com) or parts of sites (youtube.com/shorts) to a block list. Creates the list if it does not exist.', input_schema: { type: 'object', properties: {
-    sites: { type: 'array', items: { type: 'string' } }, list: { type: 'string', description: 'List name or id (default: "Blocked by AI").' },
-  }, required: ['sites'] } },
-  { name: 'unblock_sites', description: 'Remove websites from block lists. Refused while a locked block uses them.', input_schema: { type: 'object', properties: { sites: { type: 'array', items: { type: 'string' } }, list: { type: 'string' } }, required: ['sites'] } },
-  { name: 'block_apps', description: 'Add apps (by name, e.g. "Discord", "Steam") to a block list. Only apps installed on this computer or known to Halyra Focus can be added.', input_schema: { type: 'object', properties: { apps: { type: 'array', items: { type: 'string' } }, list: { type: 'string' } }, required: ['apps'] } },
-  { name: 'create_list', description: 'Create a new block list. With allow_only=true it becomes an "only these sites" list: while on, every other website is blocked.', input_schema: { type: 'object', properties: {
-    name: { type: 'string' }, emoji: { type: 'string' }, sites: { type: 'array', items: { type: 'string' } }, apps: { type: 'array', items: { type: 'string' } }, allow_only: { type: 'boolean' },
-  }, required: ['name'] } },
-  { name: 'create_schedule', description: 'Block lists automatically at set times on set days.', input_schema: { type: 'object', properties: {
-    name: { type: 'string' }, days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: '0 = Sunday … 6 = Saturday' },
-    start: { type: 'string', description: 'HH:MM' }, end: { type: 'string', description: 'HH:MM (may be after midnight)' },
-    lists: { type: 'array', items: { type: 'string' } }, mode: { type: 'string', enum: MODES },
-  }, required: ['name', 'days', 'start', 'end', 'lists'] } },
-  { name: 'set_schedule_enabled', description: 'Turn a schedule on or off.', input_schema: { type: 'object', properties: { schedule: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['schedule', 'enabled'] } },
-  { name: 'set_daily_limit', description: 'Give a list a daily time budget (minutes per day, 0 = no limit). After the budget is used up, the list is blocked until midnight.', input_schema: { type: 'object', properties: { list: { type: 'string' }, minutes: { type: 'integer', minimum: 0, maximum: 600 } }, required: ['list', 'minutes'] } },
-  { name: 'set_list_protection', description: 'How a list is enforced. "always" = blocked around the clock, even without focus (good for adult content, gambling). "earn" = blocked until the user spends minutes earned by focusing. "normal" = only during focus/schedules/limits. safe_search forces Google/Bing SafeSearch and YouTube Restricted Mode while the list is on. Weakening an always-on list needs the PIN and any cool-down, so the user may have to do it in the app.', input_schema: { type: 'object', properties: {
-    list: { type: 'string' }, kind: { type: 'string', enum: ['always', 'earn', 'normal'] }, safe_search: { type: 'boolean' } }, required: ['list'] } },
-  { name: 'block_keywords', description: 'Block pages whose address, search or tab title contains these words or phrases (e.g. "casino", "porn"). Whole words only, 3-40 characters. Desktop only.', input_schema: { type: 'object', properties: {
-    keywords: { type: 'array', items: { type: 'string' } }, list: { type: 'string' } }, required: ['keywords'] } },
-  { name: 'spend_earned_minutes', description: 'Open an "earn" list for some of the minutes the user earned by focusing (minutes 0 = lock it again and refund the rest).', input_schema: { type: 'object', properties: {
-    list: { type: 'string' }, minutes: { type: 'integer', minimum: 0, maximum: 120 } }, required: ['list', 'minutes'] } },
-  { name: 'get_weather', description: 'Current weather and the next days for a place (city name). Without a place it uses the user\'s saved city, or their approximate location.', input_schema: { type: 'object', properties: { place: { type: 'string' } } } },
-  { name: 'get_time', description: 'The current local date and time (and time zone) on this device.', input_schema: { type: 'object', properties: {} } },
-  { name: 'customize_app', description: 'Personalise Halyra Focus: hide or show menu items (lists, schedules, stats, island, ranks — focus and settings always stay), the Christmas look (on/off/auto), what happens to blocked apps (smart = hide chat apps and close the rest, hide, close), and the assistant\'s own name and tone.', input_schema: { type: 'object', properties: {
-    hide_menu: { type: 'array', items: { type: 'string', enum: ['lists', 'schedules', 'stats', 'island', 'ranks'] } },
-    show_menu: { type: 'array', items: { type: 'string', enum: ['lists', 'schedules', 'stats', 'island', 'ranks'] } },
-    season: { type: 'string', enum: ['on', 'off', 'auto'] }, blocked_apps: { type: 'string', enum: ['smart', 'hide', 'close'] },
-    assistant_name: { type: 'string' }, assistant_tone: { type: 'string', enum: ['friendly', 'brief', 'coach', 'funny', 'formal'] }, city: { type: 'string' } } } },
-  { name: 'remember_about_me', description: 'Save a short note about the user (goals, school/job, what distracts them, preferences) so future answers are personal. The user can see and edit these notes in Settings. Use only for things they tell you and want remembered.', input_schema: { type: 'object', properties: { note: { type: 'string' }, forget: { type: 'boolean' } }, required: ['note'] } },
-  { name: 'get_level', description: 'The user\'s level, XP, title and achievements (gems) on their focus island.', input_schema: { type: 'object', properties: {} } },
-  { name: 'set_grow', description: 'Choose what grows or gets built during focus sessions (or "none").', input_schema: { type: 'object', properties: { item: { type: 'string', enum: [...GROW.CATALOG.map((c) => c.id), 'none'] } }, required: ['item'] } },
-  { name: 'set_theme', description: 'Change the app\'s look: a built-in theme (midnight, daylight, crt, onebit, vapor) or a new custom style from a short description.', input_schema: { type: 'object', properties: { theme: { type: 'string', enum: ['midnight', 'daylight', 'crt', 'onebit', 'vapor'] }, describe: { type: 'string' } } } },
-  { name: 'get_stats', description: 'Focus statistics: last 7 days, streak, most blocked apps/sites, the forest.', input_schema: { type: 'object', properties: {} } },
-];
-
-const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: 3 };
 
 // ------------------------------------------------------------------ helpers
 
@@ -284,7 +239,7 @@ async function runTool(ctx, name, input = {}) {
       const r = ctx.applyConfigChange({ settings: patch });
       if (!r.ok) return fail(r.error);
       const after = ctx.config().settings;
-      return { ok: true, hiddenMenu: after.hiddenNav, season: after.season, blockedApps: after.appAction, assistantName: after.aiName, tone: after.aiTone, city: after.aiCity };
+      return { ok: true, hiddenMenu: after.hiddenNav, season: after.season, blockedApps: after.appAction, assistantName: after.aiName, tone: after.aiTone, city: after.city };
     }
     case 'remember_about_me': {
       const note = String(input.note || '').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -298,6 +253,8 @@ async function runTool(ctx, name, input = {}) {
       const r = ctx.applyConfigChange({ settings: { aiAbout: text } });
       return r.ok ? { ok: true, notes: lines } : fail(r.error);
     }
+    case 'get_advice': return { ok: true, text: adviceText(ctx) };
+    case 'get_help': return { ok: true, text: helpText(lang) };
     case 'get_level': {
       const lv = ctx.levels ? ctx.levels() : null;
       if (!lv) return fail('Not available.');
@@ -337,30 +294,6 @@ const TONES = {
   formal: 'Be polite and professional, a little more formal.',
 };
 
-function systemPrompt(ctx) {
-  const hu = ctx.lang === 'hu';
-  const st = (ctx.config && ctx.config().settings) || {};
-  const name = st.aiName && st.aiName !== 'Halyra' ? st.aiName : 'Halyra AI';
-  const about = String(st.aiAbout || '').trim();
-  return [
-    `You are ${name}, the assistant inside Halyra Focus — an app and website blocker for Mac, Windows and Android.`,
-    'You are very knowledgeable: answer any question well (studying, coding, writing, science, history, health basics, life advice, planning). Use web search for anything current or that you are not sure about, and mention sources briefly.',
-    'You can also operate the app with your tools: start/extend focus, block sites or parts of sites, block keywords, build lists and schedules, set daily limits, make a list always-on (blocked around the clock, optionally with SafeSearch) or earn-to-unlock (opened with minutes earned by focusing), spend earned minutes, change the look and what grows during focus. When the user asks for something the tools can do, do it (call get_status first if you need names), then confirm briefly what changed.',
-    'For porn or gambling problems, be kind and never shaming: suggest an always-on list with SafeSearch, keyword blocking, a PIN given to someone they trust and a 24 h cool-down, so a weak moment can pass.',
-    `${TONES[st.aiTone] || TONES.friendly} Keep answers short unless asked for detail. Use simple Markdown (bold, lists, links) only when it helps.`,
-    'You can also look up the weather (get_weather), the time, the user\'s level and achievements, and personalise the app (customize_app: hide menu items, Christmas look, what happens to blocked apps, your own name and tone). When the user tells you something about themselves that would help later (goals, exams, job, what distracts them), offer to remember it and use remember_about_me.',
-    about ? `What the user asked you to remember about them:\n${about}` : '',
-    st.aiCity ? `The user\'s city (for weather and local questions): ${st.aiCity}.` : '',
-    'Never help to get around a running patient/strict block, a PIN, or the user\'s own rules (e.g. suggest other browsers, VPNs, deleting the app). If they want to stop early, remind them why they started and point to the Stop button in the app.',
-    'If the user seems to be in crisis or talks about harming themselves, respond with care and suggest local emergency services or a crisis line.',
-    `Reply in ${hu ? 'Hungarian' : 'the user\'s language (default English)'}. Current local time: ${new Date(ctx.now()).toString()}.`,
-  ].filter(Boolean).join('\n');
-}
-
-// ------------------------------------------------------------------ offline understanding (no AI connection)
-
-const NUM_WORDS = { egy: 1, ket: 2, kett: 2, ketto: 2, harom: 3, negy: 4, ot: 5, fel: 0.5, one: 1, two: 2, three: 3, four: 4, half: 0.5, an: 1, a: 1 };
-
 function parseMinutes(t) {
   let m = /(\d+(?:[.,]\d+)?)\s*(?:h\b|hr|hrs|hour|hours|ora|oras|orara|orat|oraig)/.exec(t);
   if (m) return Math.round(parseFloat(m[1].replace(',', '.')) * 60);
@@ -379,15 +312,22 @@ function parseMode(t) {
   return null;
 }
 
-function siteTokens(raw) {
+function siteTokens(raw, apps = []) {
   const out = [];
   const re = /\b((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s,;]*)?)/gi;
   let m;
   while ((m = re.exec(raw))) out.push(m[1].replace(/[.,;:!?)]+$/, ''));
-  // bare well-known names ("block youtube")
+  // Bare well-known names ("block youtube"). A guess, and a good one - except
+  // where the same word is an app that is actually installed here, in which
+  // case the app is what was meant and guessing a domain too would block a
+  // website nobody mentioned.
   const names = { youtube: 'youtube.com', reddit: 'reddit.com', tiktok: 'tiktok.com', instagram: 'instagram.com', facebook: 'facebook.com', twitter: 'x.com', netflix: 'netflix.com', twitch: 'twitch.tv', discord: 'discord.com', '9gag': '9gag.com', linkedin: 'linkedin.com', pinterest: 'pinterest.com', snapchat: 'snapchat.com' };
+  const claimed = new Set(apps.flatMap((a) => norm(a).split(/\s+/)));
   const low = norm(raw);
-  for (const [k, v] of Object.entries(names)) if (new RegExp(`\\b${k}`).test(low) && !out.some((s) => s.includes(k))) out.push(v);
+  for (const [k, v] of Object.entries(names)) {
+    if (claimed.has(k)) continue;
+    if (new RegExp(`\\b${k}`).test(low) && !out.some((x) => x.includes(k))) out.push(v);
+  }
   return out;
 }
 
@@ -408,36 +348,144 @@ function weatherPlace(text) {
   return '';
 }
 
-function offline(text, lang) {
+/**
+ * Works out what the person meant, from what they typed.
+ *
+ * Written as rules rather than guessed at, which has two consequences worth
+ * being honest about: it understands a list of things rather than anything at
+ * all, and what it understands it understands the same way every time, with no
+ * connection, no key and no waiting. Where it does not understand, it says so
+ * and says what it does know - see notUnderstood.
+ *
+ * Returns the calls to make. It decides nothing itself: runTool does the work,
+ * through the same rules as the buttons.
+ */
+function parse(text, lang, ctx) {
   const hu = lang === 'hu';
   const t = ` ${norm(text)} `;
-  const sites = siteTokens(text);
+  // Read before the sites, because a word that names an app this machine has
+  // installed should not also be guessed into a domain: "block Discord" means
+  // the app, "block reddit" means the site, and the difference is whether the
+  // word is an app that exists here.
+  const apps = appTokens(text, ctx);
+  const sites = siteTokens(text, apps);
   const minutes = parseMinutes(t);
   const mode = parseMode(t);
+  const days = parseDays(t);
+  const span = parseSpan(t);
   const growHit = GROW.CATALOG.find((c) => t.includes(` ${norm(c.name.en)}`) || t.includes(` ${norm(c.name.hu)}`) || t.includes(` ${c.id}`));
+  const aiList = hu ? 'Asszisztens tiltólista' : 'Blocked by assistant';
 
+  // --- questions about the world, answered by a public service, not a model
   if (/\b(weather|temperature|forecast|idojaras|hany fok|homerseklet|esik|esni fog|havazik|rain|snow|hideg|meleg|ido lesz|milyen (az )?ido)\b/.test(t) || /hany fok/.test(t)) {
-    const place = weatherPlace(text);
-    return { handled: true, calls: [{ name: 'get_weather', input: { place } }] };
+    return { handled: true, calls: [{ name: 'get_weather', input: { place: weatherPlace(text) } }] };
   }
   if (/\b(what time|hany ora|mennyi az ido|milyen nap van|what day|datum|date today)\b/.test(t)) return { handled: true, calls: [{ name: 'get_time', input: {} }] };
+
+  // --- "what should I do?" - the one question worth answering from their own
+  // history rather than from advice that would fit anybody
+  if (/\b(what should i|mit (tiltsak|javasolsz|kellene|csinaljak)|javaslat|suggest|advice|tanacs|tipp|help me focus|hol allok)\b/.test(t)) {
+    return { handled: true, calls: [{ name: 'get_advice', input: {} }] };
+  }
+  if (/^\s*(help|segitseg|sugo|mit tudsz|what can you do|commands|parancsok)\s*[?!.]*\s*$/.test(norm(text))) {
+    return { handled: true, calls: [{ name: 'get_help', input: {} }] };
+  }
+  // Things it could never work out by watching, and which change what it
+  // should suggest: a deadline, a habit, what they are trying to do.
+  const remember = /\b(?:remember|jegyezd meg|tudd rolam|tudd, hogy)\b[:,]?\s*(.{3,200})$/i.exec(String(text).trim());
+  if (remember) return { handled: true, calls: [{ name: 'remember_about_me', input: { note: remember[1].trim() } }] };
+  const forget = /\b(?:forget|felejtsd el)\b[:,]?\s*(.{2,100})$/i.exec(String(text).trim());
+  if (forget) return { handled: true, calls: [{ name: 'remember_about_me', input: { note: forget[1].trim(), forget: true } }] };
+
+  // --- the look
   if (/(karacsony|christmas|xmas|unnepi|holiday)/.test(t) && /\b(ki|off|kapcsold ki|tuntesd el|disable|be|on|kapcsold be|enable)\b/.test(t)) {
     const off = /\b(ki|off|kapcsold ki|tuntesd el|disable)\b/.test(t);
     return { handled: true, calls: [{ name: 'customize_app', input: { season: off ? 'off' : 'on' } }] };
   }
+  const NAMED_THEME = [['midnight', /\b(midnight|dark|sotet|ejfel)\b/], ['daylight', /\b(daylight|light|vilagos|napfeny)\b/], ['crt', /\b(crt|retro|terminal)\b/], ['onebit', /\b(onebit|one bit|mono|monokrom)\b/], ['vapor', /\b(vapor|vaporwave|neon)\b/]];
+  // "look" and "colour" are words people use while talking about anything, so
+  // a sentence that is plainly about blocking something is not a request to
+  // restyle the app - "block youtube.com, I look at it too much" is the case
+  // that matters, and it is not a rare way to put it.
+  const blockish = /\b(block|tilt|blokk|letilt|zard le|unblock|enged|oldd fel)/.test(t) || sites.length > 0 || apps.length > 0;
+  if (!blockish && /\b(theme|tema|skin|kinezet|look|szin|colour|color)\b/.test(t)) {
+    const named = NAMED_THEME.find(([, re]) => re.test(t));
+    if (named) return { handled: true, calls: [{ name: 'set_theme', input: { theme: named[0] } }] };
+    // Anything else is a description: the look is built from the words
+    // themselves, here, in the same instant.
+    const describe = String(text).replace(/\b(theme|tema|skin|kinezet|look|legyen|csinalj|make|set|the|a|az|egy)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (describe.length >= 3) return { handled: true, calls: [{ name: 'set_theme', input: { describe } }] };
+  }
+
   const MENU = [['lists', /\b(list|lists|lista|listak|listakat)\b/], ['schedules', /\b(schedule|schedules|idozites|idoziteseket|idozitest)\b/], ['stats', /\b(stat|stats|statisztika|statisztikat)\b/], ['island', /\b(island|sziget|szigetet|level|szint)\b/], ['ranks', /\b(rank|ranks|leaderboard|ranglista|ranglistat)\b/]];
   if (/\b(hide|remove from menu|rejtsd|tuntesd el|vedd ki|show|mutasd|tedd vissza)\b/.test(t) && MENU.some(([, re]) => re.test(t))) {
     const ids = MENU.filter(([, re]) => re.test(t)).map(([id]) => id);
     const show = /\b(show|mutasd|tedd vissza)\b/.test(t);
     return { handled: true, calls: [{ name: 'customize_app', input: show ? { show_menu: ids } : { hide_menu: ids } }] };
   }
+
+  // --- a daily allowance, before the plain block rule gets to it
+  if (/\b(napi|per day|a day|daily|limit|keret)\b/.test(t) && minutes && (sites.length || /\b(list|lista)\b/.test(t))) {
+    // An allowance for a site they already have in a list belongs on that
+    // list. Putting it on a fresh one would read as done and change nothing,
+    // because the list that is actually used is the other one.
+    const existing = sites.length ? listWithSite(ctx, sites) : null;
+    const list = existing || (sites.length ? aiList : listRef(text));
+    const calls = (sites.length && !existing) ? [{ name: 'block_sites', input: { sites, list } }] : [];
+    calls.push({ name: 'set_daily_limit', input: { list, minutes } });
+    return { handled: true, calls };
+  }
+
+  // --- a schedule: days and a from-to time make it a schedule, not a session
+  if (span && (sites.length || listRef(text)) && /\b(every|minden|hetkoznap|weekday|weekend|hetvege|schedule|idozit|automatikusan|automatic)\b|\d{1,2}\s*[:.]?\d{0,2}\s*(-|to|tol|ig)/.test(t)) {
+    const list = sites.length ? aiList : listRef(text);
+    const calls = sites.length ? [{ name: 'block_sites', input: { sites, list } }] : [];
+    calls.push({ name: 'create_schedule', input: {
+      name: hu ? `${span.start}-${span.end}` : `${span.start}-${span.end}`,
+      days: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
+      start: span.start,
+      end: span.end,
+      lists: [list],
+      mode: mode || 'patient',
+    } });
+    return { handled: true, calls };
+  }
+  if (/\b(schedule|idozites|idozitest)\b/.test(t) && /\b(off|ki|kapcsold ki|disable|stop|on|be|kapcsold be|enable)\b/.test(t)) {
+    const on = /\b(on|be|kapcsold be|enable)\b/.test(t) && !/\b(off|ki|kapcsold ki|disable)\b/.test(t);
+    const ref = scheduleRef(text);
+    if (ref) return { handled: true, calls: [{ name: 'set_schedule_enabled', input: { schedule: ref, enabled: on } }] };
+  }
+
+  // --- words rather than addresses
+  if (/\b(keyword|keywords|kulcsszo|kulcsszavak|szot|word)\b/.test(t)) {
+    const words = quoted(text);
+    if (words.length) return { handled: true, calls: [{ name: 'block_keywords', input: { keywords: words, list: aiList } }] };
+  }
+
+  // --- protection
+  if (/\b(lock|zarold|vedd? le|always on|allandoan|mindig)\b/.test(t) && listRef(text)) {
+    return { handled: true, calls: [{ name: 'set_list_protection', input: { list: listRef(text), kind: 'always' } }] };
+  }
+  if (/\b(safe ?search|biztonsagos kereses)\b/.test(t) && listRef(text)) {
+    const off = /\b(off|ki|kapcsold ki|disable)\b/.test(t);
+    return { handled: true, calls: [{ name: 'set_list_protection', input: { list: listRef(text), safe_search: !off } }] };
+  }
+  if (/\b(earned|kiérdemelt|kierdemelt|jutalom|spend|hasznalj el)\b/.test(t) && minutes && listRef(text)) {
+    return { handled: true, calls: [{ name: 'spend_earned_minutes', input: { list: listRef(text), minutes } }] };
+  }
+
+  // --- the session itself
   if (/\b(level\w*|szint\w*|xp|achievement\w*|gems?|kristaly\w*)\b/.test(t) && !sites.length) return { handled: true, calls: [{ name: 'get_level', input: {} }] };
   if (/\b(stop|leallit|allitsd le|kapcsold ki|vege a tiltas)/.test(t) && !sites.length) return { handled: true, calls: [{ name: 'stop_focus', input: {} }] };
   if (/\b(extend|hosszabbit|meghosszabbit|meg \d+|\+\s*\d+)/.test(t) && minutes) return { handled: true, calls: [{ name: 'extend_focus', input: { minutes } }] };
   if (/\b(unblock|enged|oldd fel|vedd le|torold)\b/.test(t) && sites.length) return { handled: true, calls: [{ name: 'unblock_sites', input: { sites } }] };
-  if (/\b(block|tilt|blokk|letilt|zard le)/.test(t) && sites.length) {
-    const calls = [{ name: 'block_sites', input: { sites } }];
-    if (minutes) calls.push({ name: 'start_focus', input: { minutes, mode: mode || undefined, lists: [hu ? 'AI tiltólista' : 'Blocked by AI'] } });
+
+  // --- apps are named, not addressed: "block Discord" means the app
+  if (/\b(block|tilt|blokk|letilt|zard le)/.test(t) && (sites.length || apps.length)) {
+    const calls = [];
+    if (sites.length) calls.push({ name: 'block_sites', input: { sites, list: aiList } });
+    if (apps.length) calls.push({ name: 'block_apps', input: { apps, list: aiList } });
+    if (minutes) calls.push({ name: 'start_focus', input: { minutes, mode: mode || undefined, lists: [aiList] } });
     return { handled: true, calls };
   }
   if (/\b(start|indits|kezd|fokusz|focus|pomodoro|tanul|study|dolgoz|work)/.test(t) && (minutes || /pomodoro|indits|start/.test(t))) {
@@ -450,8 +498,107 @@ function offline(text, lang) {
   return { handled: false };
 }
 
-/** Human summary of offline results. */
-function offlineReply(lang, results) {
+const DAY_SETS = [
+  [/\b(hetkoznap\w*|weekday\w*|munkanap\w*)\b/, [1, 2, 3, 4, 5]],
+  [/\b(hetvege\w*|weekend\w*)\b/, [0, 6]],
+  [/\b(every ?day|minden ?nap|naponta|daily|napi)\b/, [0, 1, 2, 3, 4, 5, 6]],
+];
+
+/** Which days a schedule means. Named days win over a set; empty means "unsaid". */
+function parseDays(t) {
+  // The text arrives stripped of accents, so the day names have to be too, or
+  // "hétfőn" never matches "hétfő" and every schedule silently becomes daily.
+  const named = Object.entries(DAY)
+    .filter(([word]) => new RegExp(`\\b${norm(word)}`).test(t))
+    .map(([, n]) => n);
+  if (named.length) return [...new Set(named)];
+  const set = DAY_SETS.find(([re]) => re.test(t));
+  return set ? set[1] : [];
+}
+
+/**
+ * A from-to time: "9-17", "9:00 to 17:30", "20-tol 23-ig". Two clock times are
+ * what makes something a schedule rather than a session - "50 minutes" is a
+ * length, "9 to 5" is a window.
+ */
+function parseSpan(t) {
+  const m = /\b([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:-|–|to|tol|tól|ig|until|es|and)+\s*([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\b/.exec(t);
+  if (!m) return null;
+  const pad = (h, mi) => `${String(Number(h)).padStart(2, '0')}:${mi || '00'}`;
+  const start = pad(m[1], m[2]);
+  const end = pad(m[3], m[4]);
+  if (start === end) return null;
+  return { start, end };
+}
+
+/** The name of a list that already holds one of these sites, if any. */
+function listWithSite(ctx, sites) {
+  const config = ctx && ctx.config ? ctx.config() : null;
+  if (!config) return null;
+  const want = sites.map((x) => norm(x));
+  const hit = (config.lists || []).find((l) => (l.sites || []).some((x) => want.includes(norm(x)))
+    || (l.paths || []).some((x) => want.includes(norm(x))));
+  return hit ? hit.name : null;
+}
+
+/** A list the person named in quotes or after "list"/"lista". */
+function listRef(text) {
+  const q = quoted(text);
+  if (q.length) return q[0];
+  const m = /\b(?:list|lista|listat|listát)\s+([\p{L}\p{N} -]{2,40})/iu.exec(String(text));
+  return m ? m[1].trim() : null;
+}
+
+function scheduleRef(text) {
+  const q = quoted(text);
+  if (q.length) return q[0];
+  const m = /\b(?:schedule|idozites|idozitest|idozitesem)\s+([\p{L}\p{N} -]{2,40})/iu.exec(String(text));
+  return m ? m[1].trim() : null;
+}
+
+/** Anything the person put in quotes - the plain way to name something exactly. */
+function quoted(text) {
+  return [...String(text).matchAll(/["'“”„]([^"'“”„]{2,40})["'“”„]/g)].map((m) => m[1].trim()).filter(Boolean);
+}
+
+/**
+ * App names in the sentence - but only ones this machine actually knows,
+ * matched against its installed apps and the presets. Guessing from the words
+ * alone would mean "block the noise" trying to close an app called Noise, and
+ * worse: claiming the sentence was understood and then failing, instead of
+ * letting the rules below have a go at it.
+ */
+function appTokens(text, ctx) {
+  const known = (ctx && ctx.knownApps) ? ctx.knownApps() : [];
+  if (!known.length) return [];
+  const words = norm(text).split(/[^\p{L}\p{N}+-]+/u).filter((w) => w.length >= 3);
+  const exact = new Set(known.map((a) => norm(a.name)));
+  const names = [];
+  // Longest first, so "Visual Studio Code" wins over "Code", and a word only
+  // counts once.
+  for (let i = 0; i < words.length; i += 1) {
+    let took = 0;
+    for (const span of [3, 2, 1]) {
+      const q = words.slice(i, i + span).join(' ');
+      if (!q || names.includes(q)) continue;
+      // A single word may also carry a suffix, which Hungarian does constantly
+      // ("Steamet", "Discordon"). Only for names long enough that a prefix
+      // match means something.
+      const hit = exact.has(q)
+        || (span === 1 && q.length >= 4 && [...exact].some((n) => n.length >= 4 && q.startsWith(n)));
+      if (hit) {
+        names.push(span === 1 && !exact.has(q) ? [...exact].find((n) => n.length >= 4 && q.startsWith(n)) : q);
+        took = span;
+        break;
+      }
+    }
+    if (took) i += took - 1;
+  }
+  return names;
+}
+
+/** What to show the person after the calls have run. */
+function reply(lang, results) {
   const hu = lang === 'hu';
   const lines = [];
   for (const { name, result: r } of results) {
@@ -468,8 +615,66 @@ function offlineReply(lang, results) {
     else if (name === 'customize_app') lines.push(hu ? '✅ Kész, átállítottam.' : '✅ Done — updated.');
     else if (name === 'get_level') lines.push(hu ? `🏝️ **${r.level}. szint** — ${r.title}. Még **${r.toNextLevel} XP** a következőig. Kristályok: ${r.gems.filter((g) => g.got).length}/${r.gems.length}.` : `🏝️ **Level ${r.level}** — ${r.title}. **${r.toNextLevel} XP** to the next one. Gems: ${r.gems.filter((g) => g.got).length}/${r.gems.length}.`);
     else if (name === 'get_status') lines.push(r.blocking ? (hu ? `🔒 Tiltás fut **${r.blocking.until}**-ig (${r.blocking.mode}).` : `🔒 Blocking until **${r.blocking.until}** (${r.blocking.mode}).`) : (hu ? 'Most nincs tiltás.' : 'Nothing is blocked right now.'));
+    else if (name === 'block_apps') lines.push(hu ? `✅ Tiltva: ${r.added.join(', ')} (lista: ${r.list}).` : `✅ Blocked: ${r.added.join(', ')} (list: ${r.list}).`);
+    else if (name === 'create_schedule') lines.push(hu ? `🗓️ Időzítés létrehozva: **${r.name}**. Mostantól magától bekapcsol.` : `🗓️ Schedule created: **${r.name}**. It switches on by itself from now on.`);
+    else if (name === 'set_schedule_enabled') lines.push(hu ? `✅ **${r.name}** ${r.enabled ? 'bekapcsolva' : 'kikapcsolva'}.` : `✅ **${r.name}** ${r.enabled ? 'on' : 'off'}.`);
+    else if (name === 'set_daily_limit') lines.push(r.minutesPerDay ? (hu ? `⏳ Napi **${r.minutesPerDay} perc** a(z) ${r.list} listára. Utána tiltva van a nap végéig.` : `⏳ **${r.minutesPerDay} min a day** for ${r.list}. After that it is blocked until the day ends.`) : (hu ? `⏳ A napi keret levéve a(z) ${r.list} listáról.` : `⏳ Daily limit removed from ${r.list}.`));
+    else if (name === 'block_keywords') lines.push(hu ? `🔎 Tiltott szavak: ${r.added.join(', ')} (lista: ${r.list}).` : `🔎 Blocked words: ${r.added.join(', ')} (list: ${r.list}).`);
+    else if (name === 'set_list_protection') lines.push(hu ? `🛡️ **${r.list}**: ${r.kind === 'always' ? 'állandóan tiltva' : r.kind === 'earn' ? 'kiérdemelt perceken' : 'normál'}${r.safeSearch ? ', biztonságos keresés be' : ''}.` : `🛡️ **${r.list}**: ${r.kind === 'always' ? 'always on' : r.kind === 'earn' ? 'earn to open' : 'normal'}${r.safeSearch ? ', safe search on' : ''}.`);
+    else if (name === 'spend_earned_minutes') lines.push(hu ? `⏱️ **${r.list}** nyitva ${r.openUntil}-ig. Maradt: ${r.earnedMinutesLeft} perc.` : `⏱️ **${r.list}** open until ${r.openUntil}. Left: ${r.earnedMinutesLeft} min.`);
+    else if (name === 'set_theme') lines.push(hu ? `🎨 Kinézet: **${r.theme}**.` : `🎨 Look: **${r.theme}**.`);
+    else if (name === 'remember_about_me') lines.push(hu ? '📝 Megjegyeztem. Ezt figyelembe veszem a javaslatoknál.' : '📝 Noted. I will take that into account when I suggest things.');
+    else if (name === 'get_advice') lines.push(r.text);
+    else if (name === 'get_help') lines.push(r.text);
   }
   return lines.join('\n');
+}
+
+/**
+ * What the person is told when their sentence was not one of the ones above.
+ *
+ * The easy thing to write here is a list of commands, and that is what used to
+ * be here - a wall of examples, the same for everyone, whether or not any of
+ * it had anything to do with them. So it says it plainly, and then says the one
+ * thing it does know that nobody else would be told: what their own last two
+ * weeks say they should do next.
+ */
+function notUnderstood(ctx, text) {
+  const hu = ctx.lang === 'hu';
+  const head = hu
+    ? `Ezt nem értettem: „${String(text).slice(0, 60)}”.`
+    : `I didn’t understand “${String(text).slice(0, 60)}”.`;
+  const advice = adviceText(ctx);
+  return [head, advice, helpText(ctx.lang)].filter(Boolean).join('\n\n');
+}
+
+/**
+ * The personal part: read out of this person's own history rather than offered
+ * to everybody. With nothing to go on yet it says so rather than inventing a
+ * pattern out of two days of use.
+ */
+function adviceText(ctx) {
+  const hu = ctx.lang === 'hu';
+  const st = (ctx.config && ctx.config().settings) || {};
+  const list = (ctx.insights ? ctx.insights() : []) || [];
+  const lines = list.slice(0, 3).map((x) => `• ${x.text}`);
+  // Whatever they have told it to keep in mind. Not decoration: it is the part
+  // of "about you" that no amount of watching could work out, and the reason
+  // the answer should differ for two people with identical numbers.
+  const notes = String(st.aiAbout || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 3);
+  for (const n of notes) lines.push(`• ${n}`);
+  if (!lines.length) {
+    return hu
+      ? '👤 Még nincs elég adatom rólad. Pár nap fókusz után megmondom, mi tereli el a figyelmedet és mikor — és azt is, mit érdemes magától bekapcsolni. Addig is: mondd el, mi jár most, és figyelembe veszem („jegyezd meg: januárban vizsgák”).'
+      : '👤 Not enough about you yet. After a few days of focus I can tell you what derails you and when — and what is worth switching on by itself. Meanwhile, tell me what is going on and I will keep it in mind (“remember: exams in January”).';
+  }
+  return `${hu ? '👤 Rólad:' : '👤 About you:'}\n${lines.join('\n')}`;
+}
+
+function helpText(lang) {
+  return lang === 'hu'
+    ? 'Ilyeneket értek: „indíts 50 perc fókuszt szigorúan”, „tiltsd le a youtube.com/shorts-ot 2 órára”, „tiltsd a Discordot”, „hétköznap 9-17 között tiltsd a youtube.com-ot”, „napi 30 perc a reddit.com-ra”, „hosszabbíts 15 percet”, „mennyit fókuszáltam?”, „mit tiltsak?”, „hány fok van?”, „sötét téma”, „karácsonyi mód ki”.'
+    : 'Things I understand: “start 50 min strict focus”, “block youtube.com/shorts for 2 hours”, “block Discord”, “block youtube.com on weekdays 9-17”, “30 minutes a day for reddit.com”, “extend 15 min”, “how much did I focus?”, “what should I block?”, “what’s the weather?”, “dark theme”, “Christmas look off”.'
 }
 
 const WMO = {
@@ -513,10 +718,4 @@ async function weather(fetchJson, place, opts = {}) {
   };
 }
 
-function offlineHelp(lang) {
-  return lang === 'hu'
-    ? 'Offline módban ezeket értem: „indíts 50 perc fókuszt szigorúan”, „tiltsd le a youtube.com/shorts-ot 2 órára”, „hosszabbíts 15 percet”, „mennyit fókuszáltam?”, „hány fok van?”, „hányas szinten vagyok?”, „rejtsd el a statisztikát”, „karácsonyi mód ki”. Bármi másra (kérdések, tanulás, tervek) kapcsold be a Halyra AI-t a Beállításokban.'
-    : 'Offline I understand things like “start 50 min strict focus”, “block youtube.com/shorts for 2 hours”, “extend 15 min”, “how much did I focus?”, “what’s the weather?”, “what level am I?”, “hide stats from the menu”, “Christmas look off”. For everything else (questions, study help, planning) turn on Halyra AI in Settings.';
-}
-
-module.exports = { TOOLS, WEB_SEARCH, runTool, systemPrompt, offline, offlineReply, offlineHelp, status, findList, parseMinutes, weather, weatherLine, wmo, weatherPlace };
+module.exports = { runTool, parse, reply, notUnderstood, adviceText, helpText, status, findList, parseMinutes, parseDays, parseSpan, weather, weatherLine, wmo, weatherPlace };

@@ -216,8 +216,8 @@ test('assistant: weather (with a city, from the connection, unknown place)', asy
   assert.equal(A.weatherPlace('Milyen idő lesz holnap Budapesten?'), 'Budapest');
   assert.equal(A.weatherPlace('Győrben esik?'), 'Győr');
   assert.equal(A.weatherPlace("what's the weather in New York today"), 'New York');
-  assert.equal(A.offline('hány fok van itt?', 'hu').calls[0].name, 'get_weather');
-  assert.equal(A.offline('hány fok van itt?', 'hu').calls[0].input.place, '');
+  assert.equal(A.parse('hány fok van itt?', 'hu').calls[0].name, 'get_weather');
+  assert.equal(A.parse('hány fok van itt?', 'hu').calls[0].input.place, '');
 });
 
 test('assistant: customise the app, remember notes, level, time', async () => {
@@ -235,16 +235,17 @@ test('assistant: customise the app, remember notes, level, time', async () => {
   assert.equal(ctx.config().settings.aiAbout, 'Exams in January\nPlays guitar');
   await A.runTool(ctx, 'remember_about_me', { note: 'guitar', forget: true });
   assert.equal(ctx.config().settings.aiAbout, 'Exams in January');
-  const p = A.systemPrompt(ctx);
-  assert.match(p, /Mochi/);
-  assert.match(p, /Exams in January/);
-  assert.match(p, /Szeged/);
+  // What they asked it to keep in mind has to actually reach the advice -
+  // otherwise "remember this" is a note nobody reads.
+  const advice = A.adviceText(ctx);
+  assert.match(advice, /Exams in January/);
+  assert.equal(ctx.config().settings.aiName, 'Mochi', 'the name they gave it is kept');
   r = await A.runTool(ctx, 'get_level', {});
   assert.equal(r.ok, true);
   assert.ok(r.level > 1 && r.gems.length > 5);
   r = await A.runTool(ctx, 'get_time', {});
   assert.equal(r.time, '15:05');
-  assert.equal(A.offline('Christmas look off', 'en').calls[0].input.season, 'off');
-  assert.deepEqual(A.offline('rejtsd el a statisztikát', 'hu').calls[0].input.hide_menu, ['stats']);
-  assert.equal(A.offline('hányas szinten vagyok?', 'hu').calls[0].name, 'get_level');
+  assert.equal(A.parse('Christmas look off', 'en').calls[0].input.season, 'off');
+  assert.deepEqual(A.parse('rejtsd el a statisztikát', 'hu').calls[0].input.hide_menu, ['stats']);
+  assert.equal(A.parse('hányas szinten vagyok?', 'hu').calls[0].name, 'get_level');
 });

@@ -415,7 +415,7 @@ function applyState(state) {
       mode: S.settings.defaultMode || 'flexible',
       goal: '',
       reason: '',
-      reasonSource: '',
+      tailored: false,
     };
   }
   ui.setup.listIds = ui.setup.listIds.filter((id) => listById(id));
@@ -508,7 +508,7 @@ function renderSidebar() {
     isMobile() || hidden.has('island') ? null : levelChip(),
     h('nav', { class: 'nav' }, nav.map(([id, ic]) => h('button', { class: `nav-btn${ui.view === id ? ' on' : ''}`, onclick: () => go(id) }, icon(ic), h('span', { class: 'nav-label' }, t(isMobile() ? `navShort.${id}` : `nav.${id}`))))),
     h('div', { class: 'side-foot' },
-      h('button', { class: 'ai-launch', 'data-fid': 'ai-open', onclick: () => openChat(), title: 'Ctrl/⌘ K' }, icon('sparkle'), h('span', null, 'Halyra AI'), h('kbd', null, S.platform === 'darwin' ? '⌘K' : 'Ctrl K')),
+      h('button', { class: 'ai-launch', 'data-fid': 'ai-open', onclick: () => openChat(), title: 'Ctrl/⌘ K' }, icon('sparkle'), h('span', null, assistantName()), h('kbd', null, S.platform === 'darwin' ? '⌘K' : 'Ctrl K')),
       S.cloud && S.cloud.enabled ? h('button', { class: 'acc-chip', onclick: () => go('settings') }, icon(S.cloud.signedIn ? 'cloud' : 'user'),
         h('span', null, S.cloud.signedIn ? (S.cloud.email || t('acc.chipIn')) : t('acc.chipOut'))) : null,
       h('div', { class: `status-pill${ev.blocking ? ' on' : ''}${!ev.blocking && !onBreak && ev.standing && ev.standing.any ? ' shield' : ''}` },
@@ -519,7 +519,13 @@ function renderSidebar() {
   ].filter(Boolean));
 }
 
-// ------------------------------------------------------------------ Halyra AI chat
+/** What the assistant is called - the name the person gave it, if they did. */
+function assistantName() {
+  const n = String((S.settings && S.settings.aiName) || '').trim();
+  return n && n !== 'Halyra' ? n : t('ai.title');
+}
+
+// ------------------------------------------------------------------ assistant panel
 
 /** Minimal, safe Markdown → DOM (bold, italic, code, links, lists, headings). */
 function md(text) {
@@ -559,26 +565,25 @@ function chatActionLabel(a) {
 
 async function openChat() {
   if (ui.chat && ui.chat.open) { const i = document.querySelector('[data-fid="chat-in"]'); if (i) i.focus(); return; }
-  ui.chat = ui.chat || { log: [], mode: S.aiMode || 'offline', draft: '', busy: false };
+  ui.chat = ui.chat || { log: [], draft: '', busy: false };
   ui.chat.open = true;
-  const panel = h('div', { class: 'chat-panel', role: 'dialog', 'aria-label': 'Halyra AI' });
+  const panel = h('div', { class: 'chat-panel', role: 'dialog', 'aria-label': t('ai.title') });
   const back = h('div', { class: 'chat-back', onclick: (e) => { if (e.target === back) closeChat(); } }, panel);
   document.body.append(back);
   ui.chat.el = back;
   const render = () => {
     const c = ui.chat;
-    const badge = c.mode === 'key' ? t('chat.modeKey') : c.mode === 'cloud' ? t('chat.modeCloud') : t('chat.modeOffline');
     const msgs = h('div', { class: 'chat-msgs' });
     if (!c.log.length) {
       msgs.append(h('div', { class: 'chat-hello' },
         h('div', { class: 'chat-orb' }, icon('sparkle')),
         h('h3', null, t('chat.hello')),
-        h('p', { class: 'muted' }, t(c.mode === 'offline' ? 'chat.helloOffline' : 'chat.helloSub')),
+        h('p', { class: 'muted' }, t('chat.helloSub')),
         h('div', { class: 'chat-ex' }, (CHAT_EXAMPLES[S.lang] || CHAT_EXAMPLES.en).map((x) => h('button', { class: 'chip', onclick: () => send(x) }, x)))));
     }
     for (const m of c.log) {
       if (m.role === 'user') { msgs.append(h('div', { class: 'msg me' }, h('div', { class: 'bubble' }, m.text))); continue; }
-      const body = m.error ? h('div', { class: 'md' }, h('p', null, t(`chat.err.${m.error}`) === `chat.err.${m.error}` ? t('chat.err.apiError') : t(`chat.err.${m.error}`))) : md(m.text || '…');
+      const body = m.error ? h('div', { class: 'md' }, h('p', null, t(`chat.err.${m.error}`) === `chat.err.${m.error}` ? t('chat.err.generic') : t(`chat.err.${m.error}`))) : md(m.text || '…');
       msgs.append(h('div', { class: `msg ai${m.error ? ' err' : ''}` }, h('div', { class: 'bubble' }, body,
         (m.actions || []).length ? h('div', { class: 'chat-acts' }, m.actions.map((a) => h('span', { class: `act${a.ok ? '' : ' no'}` }, icon(a.ok ? 'check' : 'x'), chatActionLabel(a)))) : null,
         (m.sources || []).length ? h('div', { class: 'chat-src' }, m.sources.map((x, i) => h('a', { href: x.url, onclick: (e) => { e.preventDefault(); api.openExternal(x.url); } }, `${i + 1}. ${(x.title || x.url).slice(0, 60)}`))) : null)));
@@ -589,11 +594,10 @@ async function openChat() {
       onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(c.draft); } } });
     panel.replaceChildren(...[
       h('div', { class: 'chat-head' },
-        h('div', { class: 'chat-title' }, icon('sparkle'), h('b', null, 'Halyra AI'), h('span', { class: `badge chat-mode ${c.mode}` }, badge)),
+        h('div', { class: 'chat-title' }, icon('sparkle'), h('b', null, assistantName()), h('span', { class: 'badge chat-mode' }, t('chat.onDevice'))),
         h('span', { class: 'spacer' }),
         c.log.length ? h('button', { class: 'btn sm', onclick: async () => { const r = await api.chatReset(); c.log = r.log; render(); } }, t('chat.new')) : null,
         h('button', { class: 'btn icon-only', 'aria-label': t('unlock.close'), onclick: closeChat }, icon('x'))),
-      c.mode === 'offline' ? h('div', { class: 'chat-note' }, h('span', null, t('chat.offlineNote')), h('button', { class: 'link', onclick: () => { closeChat(); go('settings'); setTimeout(() => { const el = document.querySelector('[data-fid="ai-card"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); } }, t('chat.turnOn'))) : null,
       msgs,
       h('div', { class: 'chat-foot' }, input, h('button', { class: 'btn accent', 'data-fid': 'chat-send', disabled: c.busy, onclick: () => send(c.draft) }, icon('play')))].filter(Boolean));
     msgs.scrollTop = msgs.scrollHeight;
@@ -620,7 +624,7 @@ async function openChat() {
   };
   ui.chat.render = render;
   render();
-  try { const r = await api.chatGet(); ui.chat.log = r.log || []; ui.chat.mode = r.mode || ui.chat.mode; render(); } catch (_) { /* preview */ }
+  try { const r = await api.chatGet(); ui.chat.log = r.log || []; render(); } catch (_) { /* preview */ }
 }
 
 function closeChat() {
@@ -638,7 +642,7 @@ function ensureAiFab() {
   let fab = document.getElementById('ai-fab');
   if (!isMobile()) { if (fab) fab.remove(); return; }
   if (!fab) {
-    fab = h('button', { id: 'ai-fab', class: 'ai-fab', 'aria-label': 'Halyra AI', 'data-fid': 'ai-fab', onclick: () => openChat() }, icon('sparkle'));
+    fab = h('button', { id: 'ai-fab', class: 'ai-fab', 'aria-label': t('ai.title'), 'data-fid': 'ai-fab', onclick: () => openChat() }, icon('sparkle'));
     document.body.append(fab);
   }
 }
@@ -1060,7 +1064,7 @@ function renderFocus() {
         h('div', { class: 'row', style: { flexWrap: 'nowrap' } },
           h('input', { class: 'input', placeholder: t('coach.goalPh'), value: s.goal, maxlength: 80, 'data-fid': 'goal', oninput: (e) => { s.goal = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') smartSetup(); } }),
           h('button', { class: 'btn', onclick: smartSetup }, icon('sparkle'), t('coach.suggest'))),
-        s.reason ? h('div', { class: 'coach-note' }, icon('sparkle'), h('span', null, s.reason), s.reasonSource === 'ai' ? h('span', { class: 'badge' }, t('coach.ai')) : null) : null),
+        s.reason ? h('div', { class: 'coach-note' }, icon('sparkle'), h('span', null, s.reason), s.tailored ? h('span', { class: 'badge' }, t('coach.tailored')) : null) : null),
       h('div', { class: 'setup-sec' }, h('div', { class: 'eyebrow' }, t('focus.duration')), minutesChips(), s.pomodoro ? pomoBox() : null),
       h('div', { class: 'setup-sec' }, h('div', { class: 'eyebrow' }, t('focus.lists')),
         listChips(s.listIds, (id) => { s.listIds = s.listIds.includes(id) ? s.listIds.filter((x) => x !== id) : [...s.listIds, id]; renderAll(); })),
@@ -1158,7 +1162,7 @@ async function smartSetup() {
   s.mode = r.mode;
   if (r.pomodoro) { s.pomodoro = true; s.pomo = { ...r.pomodoro }; } else { s.pomodoro = false; s.minutes = r.minutes || 50; s.custom = ![25, 50, 90, 120].includes(s.minutes); }
   s.reason = r.reason;
-  s.reasonSource = r.source;
+  s.tailored = Boolean(r.tailored);
   renderAll();
 }
 
@@ -1662,7 +1666,7 @@ function stylePreview(theme) {
 
 function openStyleStudio(existingId) {
   const existing = existingId ? (S.customThemes || []).find((x) => x.id === existingId) : null;
-  const st = { prompt: existing ? existing.prompt || existing.name : '', seed: 0, theme: existing ? { ...existing } : null, source: '', aiError: '', busy: false };
+  const st = { prompt: existing ? existing.prompt || existing.name : '', seed: 0, theme: existing ? { ...existing } : null, busy: false };
   let previewHost = null;
   const refreshPreview = () => { if (previewHost && st.theme) previewHost.replaceChildren(stylePreview(st.theme)); };
   const tune = async (patch) => {
@@ -1677,7 +1681,7 @@ function openStyleStudio(existingId) {
       if (seedBump) st.seed += 1;
       const r = await api.generateStyle({ prompt: st.prompt, seed: st.seed });
       st.busy = false;
-      if (r.ok) { st.theme = existing ? { ...r.theme, id: existing.id } : r.theme; st.source = r.source; st.aiError = r.aiError || ''; }
+      if (r.ok) st.theme = existing ? { ...r.theme, id: existing.id } : r.theme;
       self.render();
     };
     const th = st.theme;
@@ -1693,7 +1697,7 @@ function openStyleStudio(existingId) {
           h('div', { class: 'row' },
             h('button', { class: 'btn accent', disabled: st.busy, onclick: () => generate() }, icon('sparkle'), st.busy ? '…' : t('style.generate')),
             th ? h('button', { class: 'btn', disabled: st.busy, onclick: () => generate(true) }, t('style.again')) : null),
-          h('div', { class: 'muted small' }, st.source === 'ai' ? `✦ ${t('style.sourceAi')}` : st.source === 'offline' ? (st.aiError ? t('style.aiFallback') : t('style.sourceOffline')) : (S.settings.hasAiKey ? t('ai.active', { model: S.aiModel }) : t('style.aiHint'))),
+          h('div', { class: 'muted small' }, t('style.sourceLocal')),
           th ? h('div', { class: 'stack tune' },
             h('div', { class: 'eyebrow' }, t('style.tune')),
             h('label', { class: 'field' }, t('style.name'), h('input', { class: 'input', value: th.name, maxlength: 40, onchange: (e) => tune({ name: e.target.value }) })),
@@ -1825,26 +1829,13 @@ function coolDownRow() {
 }
 
 function aiCard() {
-  let key = '';
-  const on = S.settings.hasAiKey;
-  const cloudOn = !on && S.aiMode === 'cloud';
   return h('div', { class: 'card', 'data-fid': 'ai-card' },
     h('div', { class: 'card-head' }, h('div', { class: 'card-title row', style: { gap: '8px' } }, icon('sparkle'), t('ai.title')),
-      h('span', { class: on || cloudOn ? 'okline' : 'muted small' }, on || cloudOn ? icon('check') : null, on ? t('ai.active', { model: 'Claude' }) : cloudOn ? t('chat.modeCloud') : t('ai.inactive'))),
+      h('span', { class: 'okline' }, icon('check'), t('ai.active'))),
     h('p', { class: 'muted', style: { marginTop: 0 } }, t('ai.sub')),
-    h('div', { class: 'row', style: { marginBottom: '10px' } }, h('button', { class: 'btn accent', onclick: () => openChat() }, icon('sparkle'), t('chat.open'))),
-    on ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openStyleStudio(null) }, icon('sparkle'), t('style.new')),
-      h('button', { class: 'btn danger', onclick: async () => { const r = await api.removeAiKey(); if (r.state) applyState(r.state); } }, t('ai.remove')))
-      : h('div', { class: 'row', style: { flexWrap: 'nowrap' } },
-        h('input', { class: 'input', type: 'password', placeholder: `${t('ai.key')} (AIza…)`, autocomplete: 'off', 'data-fid': 'ai-key', oninput: (e) => { key = e.target.value; } }),
-        h('button', { class: 'btn primary', onclick: async (e) => {
-          e.target.disabled = true;
-          const r = await api.setAiKey({ key });
-          e.target.disabled = false;
-          if (r.state) applyState(r.state);
-          toast(r.ok ? t('ok.saved') : t(`err.${r.error || 'generic'}`), r.ok ? 'ok' : 'error');
-        } }, t('ai.save'))),
-    on ? null : h('div', { class: 'muted small', style: { marginTop: '8px' } }, t('ai.where')));
+    h('div', { class: 'row' },
+      h('button', { class: 'btn accent', onclick: () => openChat() }, icon('sparkle'), t('chat.open')),
+      h('button', { class: 'btn', onclick: () => openStyleStudio(null) }, icon('sparkle'), t('style.new'))));
 }
 
 // ------------------------------------------------------------------ onboarding

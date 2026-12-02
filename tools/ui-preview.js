@@ -63,7 +63,7 @@ function state(lang, mutate) {
     c.customThemes.push(stylegen.generate(lang === 'hu' ? 'Erdei nyugalom' : 'Calm forest'));
   }
   const ev = engine.evaluate(c, NOW, { usage: c._usage || {} });
-  const { pinHash, pinSalt, aiKeyEnc, ...settings } = c.settings;
+  const { pinHash, pinSalt, ...settings } = c.settings;
   return {
     now: NOW, rev: 1, platform: 'darwin', version: '1.0.0', lang,
     lists: c.lists, schedules: c.schedules, settings: { ...settings, hasPin: false, hasAiKey: false }, session: c.session,

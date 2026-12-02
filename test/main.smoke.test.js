@@ -148,10 +148,9 @@ test('main process boots and IPC works end-to-end', async () => {
   assert.ok((await call('presets:get')).length >= 6);
   assert.ok(Array.isArray(await call('apps:installed', {})));
 
-  // style studio (offline engine), save + apply, delete
+  // style studio, save + apply, delete
   const gen = await call('style:generate', { prompt: 'neon tokiói éjszaka' });
   assert.equal(gen.ok, true);
-  assert.equal(gen.source, 'offline');
   assert.ok(gen.theme.vars['--accent']);
   const tuned = await call('style:preview', { theme: { ...gen.theme, colors: { ...gen.theme.colors, accent: '#ff0000' } } });
   assert.equal(tuned.ok, true);
@@ -171,7 +170,8 @@ test('main process boots and IPC works end-to-end', async () => {
   const line = await call('coach:line');
   assert.ok(line.text.length > 10, 'coach line during a block');
   assert.ok(Array.isArray((await call('state:get')).insights));
-  assert.equal((await call('ai:setKey', { key: 'nope' })).error, 'aiKeyFormat');
+  // There is no key to set any more: the handler is gone, not stubbed.
+  assert.ok(!handlers['ai:setKey'] && !handlers['ai:removeKey'], 'no API key handlers remain');
 
   // account: not configured in this build → clean error, state still served
   const acc = await call('cloud:signIn', { email: 'a@b.c', password: 'password1' });
@@ -194,20 +194,24 @@ test('main process boots and IPC works end-to-end', async () => {
   assert.equal(lim.state.lists[0].limitMin, 45);
   assert.equal(lim.state.settings.focusSound, 'rain');
 
-  // Halyra AI (offline: no key, no account): adds sites to a list during the running strict block
+  // The assistant: adds sites to a list during the running strict block
   const chat0 = await call('ai:chatGet');
-  assert.equal(chat0.mode, 'offline');
+  assert.deepEqual(chat0.log, [], 'it starts with nothing said');
   const c1 = await call('ai:chat', { text: 'block youtube.com/shorts and 9gag.com' });
   assert.equal(c1.ok, true);
   const lastMsg = c1.log[c1.log.length - 1];
   assert.equal(lastMsg.role, 'assistant');
   assert.ok(lastMsg.actions.some((a) => a.name === 'block_sites' && a.ok), JSON.stringify(lastMsg));
-  const aiList = c1.state.lists.find((l) => /AI/.test(l.name));
+  const aiList = c1.state.lists.find((l) => /assistant|Asszisztens/i.test(l.name));
   assert.ok(aiList && aiList.paths.includes('youtube.com/shorts') && aiList.sites.includes('9gag.com'));
   const c2 = await call('ai:chat', { text: 'állítsd le' });
-  assert.match(c2.log[c2.log.length - 1].text, /⚠️/, 'a strict block is not stopped by the AI');
+  assert.match(c2.log[c2.log.length - 1].text, /⚠️/, 'a strict block is not stopped by the assistant');
+  // Something it cannot do: it says so, and then says the one thing it knows
+  // about this person rather than a wall of examples only.
   const c3 = await call('ai:chat', { text: 'what is the meaning of life' });
-  assert.match(c3.log[c3.log.length - 1].text, /Halyra AI|AI-t/);
+  const miss = c3.log[c3.log.length - 1].text;
+  assert.match(miss, /didn.t understand|nem értettem/i);
+  assert.match(miss, /About you|Rólad|Not enough about you|Még nincs elég adatom/i);
   assert.equal((await call('ai:chatReset')).log.length, 0);
 
   // Always-on + earn lists: no focus needed, PIN + cool-down protect them, earned minutes open them.

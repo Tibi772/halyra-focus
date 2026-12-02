@@ -365,11 +365,17 @@ test('config keeps custom themes and validates theme choice', () => {
   const m = cfg.mergeEditable(base, { customThemes: [th, { junk: true }], settings: { theme: `custom:${th.id}`, aiKeyEnc: 'hack' } });
   assert.equal(m.customThemes.length, 1);
   assert.equal(m.settings.theme, `custom:${th.id}`);
-  assert.equal(m.settings.aiKeyEnc, null, 'AI key cannot be set through setConfig');
+  // There is no API key any more - the assistant and the style engine both run
+  // on this machine - so the field must not come back through a config write.
+  assert.ok(!('aiKeyEnc' in m.settings), 'there is no API key field to set');
   const gone = cfg.mergeEditable(m, { customThemes: [] });
   assert.equal(gone.settings.theme, 'midnight', 'deleted custom theme falls back');
   const loaded = cfg.normalizeLoaded(JSON.parse(JSON.stringify({ ...m, settings: { ...m.settings, aiKeyEnc: 'enc:abc' }, session: { startedAt: 1, endsAt: 2, mode: 'flexible', listIds: [], goal: 'x'.repeat(200) } })), 'en');
-  assert.equal(loaded.settings.aiKeyEnc, 'enc:abc');
+  // A key left in an old config file is simply dropped rather than carried
+  // forward: there is nothing left that could use it.
+  assert.ok(!('aiKeyEnc' in loaded.settings));
+  // The town for the weather answer does carry over, under its new name.
+  assert.equal(cfg.normalizeLoaded({ settings: { aiCity: 'Szeged' } }, 'en').settings.city, 'Szeged');
   assert.equal(loaded.customThemes.length, 1);
   assert.equal(loaded.session.goal.length, 80);
 });
