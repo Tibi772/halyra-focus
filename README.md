@@ -9,7 +9,7 @@ No account needed (optional email account syncs all devices). No tracking. MIT l
 | Platforms | macOS 12+ (Apple Silicon & Intel, universal build) · Windows 10/11 x64 |
 | Blocks | Desktop apps (closed on launch) · Websites in every browser (system hosts file) |
 | Modes | Flexible (stop anytime) · Patient (stop after a pause) · Locked (stop after timer, emergency exit) |
-| Extras | Schedules incl. overnight · Pomodoro · PIN lock · Tray/menu-bar timer · Stats · Grow (trees & buildings) · EN/HU UI |
+| Extras | Schedules incl. overnight · Pomodoro · PIN lock · Tray/menu-bar timer · Stats · Rose window (a pane of glass per session) · EN/HU UI |
 | Shield | Always-on lists (no focus needed; adult content & gambling presets) · keyword blocking in URLs/searches/tab titles · forced SafeSearch (Google, Bing, YouTube Restricted Mode) via hosts + Windows browser policies + Android DNS · optional 1/24/72 h cool-down before an always-on list can be loosened (synced; the website can't loosen it) |
 | Earn | Earn-to-unlock lists: focus earns minutes (rate 1:2–1:6) that open them for 5–15 min, from the app or the block page |
 | Limits | Per-list daily allowance: counts app run-time + time a listed site is the front browser tab (macOS: Safari/Chromium via JXA; Windows: browser window titles) → blocked until midnight |

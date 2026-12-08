@@ -164,7 +164,7 @@
       'rz.title': 'Your rosette', 'rz.sub': 'A window of coloured glass that your own focus builds, one pane at a time. It cannot die and it cannot be faked — the only way to put glass in it is to do the work.',
       'rz.canvas': 'Your rosette', 'rz.open': 'Open', 'rz.panes': '{n} panes', 'rz.pane1': '1 pane', 'rz.panesShort': 'panes', 'rz.total': 'panes', 'rz.rings': 'rings whole', 'rz.rings1': 'ring whole',
       'rz.firstRing': '{left} more and the first ring is whole.', 'rz.ringsDone': '{n} · {left} panes to the next.', 'rz.ringsDone1': '1 · {left} panes to the next.', 'rz.nextRing': '{left} to the next ring',
-      'rz.standing': '{panes} panes, {rings} rings whole, {left} to go in this one.', 'rz.full': 'Every ring is whole. There is no bigger window — this one is yours.',
+      'rz.standing': '{panes} panes, {rings} rings whole, {left} to go in this one.', 'rz.standing1': '{panes} panes, 1 ring whole, {left} to go in the next.', 'rz.standing0': '{panes} panes so far, {left} to go and the first ring is whole.', 'rz.full': 'Every ring is whole. This window is finished — the next session starts a new one, and nothing here is written over.',
       'rz.making': 'Making a pane · {n}%', 'rz.empty': 'Finish one focus session and the first pane goes in.',
       'rz.readySub': 'That session put a pane in your window — {m} minutes of it.', 'rz.lostSub': 'That one went in clear. It still happened, and the window keeps growing around it.',
       'rz.how': 'Every finished session puts one pane in. The colour comes from the hour you were working, how far the glass reaches from how long you went, and a session you gave up on goes in clear rather than not at all.',
@@ -177,7 +177,6 @@
       'rz.tapPane': 'Tap a pane to see which session it was.', 'rz.minutes': '{n} min', 'rz.stoppedEarly': 'stopped early',
       'rz.save': 'Save as image', 'rz.saved': 'Image saved.',
       'rz.windowDone': 'Window {n} — finished', 'rz.windowNow': 'The window you are filling now', 'rz.windowEmpty': 'New',
-      'rz.sealed': 'This window is finished. The next session starts a new one — nothing here is ever written over.',
       'nav.island': "Rosette",
       'nav.ranks': "Leaderboard",
       'navShort.island': "Rosette",
@@ -468,7 +467,7 @@
       'rz.title': 'A rozettád', 'rz.sub': 'Színes üvegablak, amit a saját fókuszod épít, ablakszemről ablakszemre. Nem tud elpusztulni, és nem lehet meghamisítani — üveg csak munkából kerül bele.',
       'rz.canvas': 'A rozettád', 'rz.open': 'Megnyitás', 'rz.panes': '{n} ablakszem', 'rz.pane1': '1 ablakszem', 'rz.panesShort': 'ablakszem', 'rz.total': 'ablakszem', 'rz.rings': 'teljes kör', 'rz.rings1': 'teljes kör',
       'rz.firstRing': 'Még {left} ablakszem, és az első kör teljes.', 'rz.ringsDone': '{n} teljes kör · még {left} a következőig.', 'rz.ringsDone1': '1 teljes kör · még {left} a következőig.', 'rz.nextRing': 'még {left} a következő körig',
-      'rz.standing': '{panes} ablakszem, {rings} teljes kör, még {left} ebben.', 'rz.full': 'Minden kör teljes. Nagyobb ablak nincs — ez a tiéd.',
+      'rz.standing': '{panes} ablakszem, {rings} teljes kör, még {left} ebben.', 'rz.standing1': '{panes} ablakszem, 1 teljes kör, még {left} a következőben.', 'rz.standing0': 'Eddig {panes} ablakszem, még {left} és kész az első kör.', 'rz.full': 'Minden kör teljes. Ez az ablak elkészült — a következő fókusz újat kezd, és itt semmi nem íródik felül.',
       'rz.making': 'Ablakszem készül · {n}%', 'rz.empty': 'Fejezz be egy fókuszt, és bekerül az első ablakszem.',
       'rz.readySub': 'Ez a munkamenet egy ablakszemet tett a rozettádba — {m} percet.', 'rz.lostSub': 'Ez színtelenül került be. Attól még megtörtént, és az ablak tovább nő körülötte.',
       'rz.how': 'Minden befejezett fókusz egy ablakszemet tesz be. A színét az adja, hány órakor dolgoztál, a hosszát az, meddig bírtad, és amit félbehagytál, az színtelenül kerül be — de bekerül.',
@@ -481,7 +480,6 @@
       'rz.tapPane': 'Koppints egy ablakszemre, és megmutatja, melyik munkamenet volt.', 'rz.minutes': '{n} perc', 'rz.stoppedEarly': 'félbehagyva',
       'rz.save': 'Mentés képként', 'rz.saved': 'A kép elmentve.',
       'rz.windowDone': '{n}. ablak — kész', 'rz.windowNow': 'Az ablak, amit most töltesz', 'rz.windowEmpty': 'Új',
-      'rz.sealed': 'Ez az ablak elkészült. A következő fókusz már egy újat kezd — itt semmi nem íródik felül.',
       'nav.island': "Rozetta",
       'nav.ranks': "Ranglista",
       'navShort.island': "Rozetta",
@@ -617,8 +615,14 @@
     const dict = STR[lang] || STR.en;
     return function t(key, vars) {
       let s = key in dict ? dict[key] : (key in STR.en ? STR.en[key] : key);
-      if (vars && typeof s === 'string') s = s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
-      return s;
+      if (typeof s !== 'string') return s;
+      // A caller that forgets an argument should not put "{n}" in front of
+      // somebody. Drop the hole and tidy the space it leaves, so the sentence
+      // reads a little short rather than looking broken.
+      const v = vars || {};
+      if (!s.includes('{')) return s;
+      s = s.replace(/\{(\w+)\}/g, (_, k) => (k in v && v[k] !== undefined && v[k] !== null ? v[k] : ''));
+      return s.replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
     };
   }
 

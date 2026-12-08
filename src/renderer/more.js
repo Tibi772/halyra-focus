@@ -159,7 +159,7 @@ function renderIsland() {
         h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.reading'))),
         h('ul', { class: 'isl-how' },
           h('li', null, t('rz.read1')), h('li', null, t('rz.read2')), h('li', null, t('rz.read3')), h('li', null, t('rz.read4'))),
-        h('p', { class: 'muted small' }, pr.full ? t('rz.sealed') : t('rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing }))),
+        h('p', { class: 'muted small' }, pr.full ? t('rz.full') : t(['rz.standing0', 'rz.standing1'][pr.rings] || 'rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing }))),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.lights')), h('span', { class: 'muted small' }, `${got}/${L.gems.length}`)),
         h('div', { class: 'gem-list' }, L.gems.map((g) => h('div', { class: `gem-row${g.got ? ' got' : ''}` }, gemIcon(g),
