@@ -100,12 +100,20 @@ function gemIcon(g) {
  * numbers, renders identically everywhere, costs nothing on a phone, and is
  * the one thing in the app that is unarguably this person's own.
  */
+// Which window is on show. The live one by default; a finished one while you
+// are looking back at it. It is deliberately not saved: coming back to this
+// screen should show you the one you are filling now.
+let shownWindow = -1;
+
 function renderIsland() {
   const L = S.levels || { level: 1, xp: 0, into: 0, need: 60, pct: 0, title: '', gems: [] };
   const got = L.gems.filter((g) => g.got).length;
-  const pr = ROSETTE.progress(panes().length);
+  const all = ROSETTE.windowsOf(panes());
+  const pick = shownWindow >= 0 && shownWindow < all.length ? shownWindow : all.length - 1;
+  const cur = all[pick];
+  const pr = ROSETTE.progress(cur.items.length);
   const read = h('div', { class: 'rz-read muted small' }, t('rz.tapPane'));
-  const win = h('div', { class: 'rz-window', html: rosetteArt() });
+  const win = h('div', { class: 'rz-window', html: rosetteArt({ items: cur.items }) });
   // Tap a pane to read the session out of it. The <title> in the markup
   // already does this on a desktop; a phone has no hover, and this is the
   // whole claim the window makes - that it is a record you can read.
@@ -128,17 +136,30 @@ function renderIsland() {
         h('div', { class: 'isl-xp' }, h('i', { style: { width: `${Math.round(L.pct * 100)}%` } })),
         h('div', { class: 'muted small' }, t('isl.toNext', { n: L.need - L.into, next: L.level + 1 })))),
     h('div', { class: 'isl-gemcount' }, h('b', null, `${pr.panes}`), ' ', t('rz.panesShort')));
+  // The shelf. A window holds 288 panes and then it is finished - it gets
+  // sealed with the dates it covers and the next session starts a new one.
+  // Without this the 289th pane would quietly push the first one out, which
+  // would make a liar of the whole feature. There is nothing to show until
+  // somebody has actually finished one, so it stays hidden until then.
+  const shelf = all.length < 2 ? null : h('div', { class: 'rz-shelf' },
+    all.map((w, i) => h('button', {
+      class: `rz-shelf-i${i === pick ? ' on' : ''}`,
+      title: w.done ? t('rz.windowDone', { n: i + 1 }) : t('rz.windowNow'),
+      onclick: () => { shownWindow = i === all.length - 1 ? -1 : i; ui.structKey = ''; renderAll(); },
+    },
+    h('span', { class: 'rz-thumb', html: ROSETTE.window(w.items, { mono: growMono(), label: '' }) }),
+    h('small', null, w.items.length ? spanLabel(w) : t('rz.windowEmpty')))));
   return [
     head(t('nav.island'), t('rz.title'), t('rz.sub'),
       h('button', { class: 'btn', 'data-fid': 'rz-save', onclick: (e) => saveRosette(e.currentTarget) }, icon('download'), t('rz.save')),
       (S.settings.hiddenNav || []).includes('ranks') ? null : h('button', { class: 'btn', onclick: () => go('ranks') }, icon('ranks'), t('nav.ranks'))),
-    h('div', { class: 'card isl-card' }, stage),
+    h('div', { class: 'card isl-card' }, stage, shelf),
     h('div', { class: 'grid g2', style: { marginTop: '16px' } },
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.reading'))),
         h('ul', { class: 'isl-how' },
           h('li', null, t('rz.read1')), h('li', null, t('rz.read2')), h('li', null, t('rz.read3')), h('li', null, t('rz.read4'))),
-        h('p', { class: 'muted small' }, pr.full ? t('rz.full') : t('rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing }))),
+        h('p', { class: 'muted small' }, pr.full ? t('rz.sealed') : t('rz.standing', { panes: pr.panes, rings: pr.rings, left: pr.toNextRing }))),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('div', { class: 'card-title' }, t('rz.lights')), h('span', { class: 'muted small' }, `${got}/${L.gems.length}`)),
         h('div', { class: 'gem-list' }, L.gems.map((g) => h('div', { class: `gem-row${g.got ? ' got' : ''}` }, gemIcon(g),
@@ -147,6 +168,15 @@ function renderIsland() {
 }
 
 function refreshIsland() { /* the window is plain markup: the usual re-render covers it */ }
+
+/** "Mar 2026 – Aug 2026", or one month when a window was filled inside one. */
+function spanLabel(w) {
+  const loc = S.lang === 'hu' ? 'hu-HU' : 'en-GB';
+  const fmt = (ms) => new Date(ms).toLocaleDateString(loc, { year: 'numeric', month: 'short' });
+  const a = fmt(w.from);
+  const b = fmt(w.to);
+  return a === b ? a : `${a} – ${b}`;
+}
 
 /**
  * The window, as a picture to keep or post.
@@ -182,7 +212,7 @@ async function saveRosette(btn) {
     g.fillStyle = bg;
     g.fillRect(0, 0, c.width, c.height);
     g.drawImage(img, 0, 0, SIZE, SIZE);
-    const pr = ROSETTE.progress(panes().length);
+    const pr = ROSETTE.progress(liveWindow().items.length);
     g.fillStyle = ink;
     g.globalAlpha = 0.85;
     g.font = '600 42px system-ui, sans-serif';

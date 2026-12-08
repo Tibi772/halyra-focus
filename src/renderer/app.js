@@ -751,13 +751,25 @@ function panes() {
 }
 
 /**
+ * The window being worked on now. Once 288 panes are in, that window is
+ * finished and the next session starts a new one, so the timer and the cards
+ * always show the one you are actually filling - and nothing is ever pushed
+ * out of the back of it to make room.
+ */
+function liveWindow() {
+  const all = ROSETTE.windowsOf(panes());
+  return all[all.length - 1];
+}
+
+/**
  * The window, with the session happening now filling its own slot. What you
  * watch while you work is your own window growing, not a stock object in a
  * box - and because it is built out of the record the app already keeps, it
  * was never empty for anyone who had already been using the app.
  */
 function rosetteArt(opts = {}) {
-  return ROSETTE.window(panes(), { mono: growMono(), label: t('rz.canvas'), ...opts });
+  const items = opts.items || liveWindow().items;
+  return ROSETTE.window(items, { mono: growMono(), label: t('rz.canvas'), ...opts });
 }
 
 /** What the ring shows: the pane being made, or (idle) the window as it stands. */
@@ -777,7 +789,7 @@ function growHours() { return Number(S.stats.totalHours) || 0; }
 /** On the focus screen: where the window stands, and what this session adds. */
 function growChooser() {
   const on = S.settings.growOn !== false;
-  const pr = ROSETTE.progress(panes().length);
+  const pr = ROSETTE.progress(liveWindow().items.length);
   return h('div', { class: 'grow-pick-row' },
     h('div', { class: 'grow-thumb', html: on ? rosetteArt() : '' }),
     h('div', { class: 'spacer' },
@@ -797,7 +809,7 @@ function openGrowPicker() {
   openModal((self) => {
     const on = S.settings.growOn !== false;
     const pick = async (patch) => { await patchConfig({ settings: patch }); self.render(); };
-    const pr = ROSETTE.progress(panes().length);
+    const pr = ROSETTE.progress(liveWindow().items.length);
     return [
       modalHead(t('rz.title'), () => self.close()),
       h('div', { class: 'rz-big', html: rosetteArt() }),
@@ -839,7 +851,7 @@ function maybeCelebrate() {
 
 function gardenCard() {
   const gd = S.stats.garden || { items: [], grown: 0, withered: 0, today: 0, week: 0 };
-  const pr = ROSETTE.progress(panes().length);
+  const pr = ROSETTE.progress(liveWindow().items.length);
   const land = h('div', { class: 'garden-land rz-land', html: rosetteArt() });
   if (!gd.items.length) land.append(h('div', { class: 'garden-empty' }, h('span', null, t('rz.empty'))));
   return h('div', { class: 'card garden' },

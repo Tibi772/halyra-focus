@@ -229,3 +229,29 @@ test('no hour of the day comes out green', () => {
   // Midnight is the same colour from either side.
   assert.equal(Math.round(R.hourColour(0).h), Math.round(R.hourColour(23.999).h));
 });
+
+test('a full window is finished, not overwritten', () => {
+  // The window holds 288 panes. Before this, the 289th silently pushed the
+  // first one out - the app would have been promising that nothing is ever
+  // lost while losing one every session from then on. A full window is sealed
+  // and the next session starts a new one, so the ceiling becomes the point.
+  const mk = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ id: from + i, t: at(2026, 0, 1, 9) + (from + i) * 3600000, m: 30, ok: true }));
+  assert.equal(R.windowsOf([]).length, 1, 'there is always one to fill');
+  assert.equal(R.windowsOf(mk(R.MAX_PANES - 1)).length, 1);
+  const two = R.windowsOf(mk(R.MAX_PANES));
+  assert.equal(two.length, 2, 'a full one is finished and a fresh one opens');
+  assert.equal(two[0].done, true);
+  assert.equal(two[1].done, false);
+  assert.equal(two[1].items.length, 0);
+  const many = R.windowsOf(mk(R.MAX_PANES * 2 + 5));
+  assert.equal(many.length, 3);
+  assert.equal(many.filter((w) => w.done).length, 2);
+  assert.equal(many[2].items.length, 5);
+  // Nothing is dropped on the way: every pane is in exactly one window.
+  const total = many.reduce((a, w) => a + w.items.length, 0);
+  assert.equal(total, R.MAX_PANES * 2 + 5, 'no pane is lost between windows');
+  const ids = new Set(many.flatMap((w) => w.items.map((x) => x.id)));
+  assert.equal(ids.size, total, 'and none is counted twice');
+  // A finished window knows what it covers, so the shelf can label it.
+  assert.ok(two[0].from < two[0].to && two[0].minutes === R.MAX_PANES * 30);
+});

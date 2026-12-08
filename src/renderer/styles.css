@@ -843,3 +843,14 @@ body[data-theme='crt'].xmas .view-title::after { content: '_'; }
 
 .note-box.warn { border-color: color-mix(in srgb, #f0b429 40%, var(--border)); background: color-mix(in srgb, #f0b429 9%, transparent); }
 .note-box.warn svg { color: #f0b429; }
+
+/* The shelf of finished windows. It only appears once there is one, so it is
+   laid out for a handful, not for a gallery. */
+.rz-shelf { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.rz-shelf-i { display: grid; justify-items: center; gap: 4px; padding: 8px 10px; background: none; border: 1px solid transparent; border-radius: 12px; color: inherit; cursor: pointer; }
+.rz-shelf-i:hover { background: var(--card2, rgba(255, 255, 255, .04)); }
+.rz-shelf-i.on { border-color: var(--acc); }
+.rz-shelf-i small { color: var(--muted); font-size: 11px; }
+.rz-thumb { display: block; width: 54px; height: 54px; opacity: .75; }
+.rz-shelf-i.on .rz-thumb { opacity: 1; }
+.rz-thumb svg { width: 100%; height: 100%; display: block; }

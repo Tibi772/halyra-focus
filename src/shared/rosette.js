@@ -369,7 +369,31 @@
     };
   }
 
-  const api = { paneOf, paneTitle, frameOf, hourColour, window: windowSvg, progress, ringsWhole, capacity, slotOf, RING, MAX_PANES, TAU };
+  /**
+   * The whole record, cut into windows of 288.
+   *
+   * A window that is full is finished: it is sealed with the dates it covers
+   * and the next session starts a new one. Without this the 289th pane would
+   * quietly push the first one out - the app would be promising that nothing
+   * is ever lost while losing something every single session. Finishing a
+   * window instead turns the ceiling into the point.
+   */
+  function windowsOf(items) {
+    const list = Array.isArray(items) ? items : [];
+    const out = [];
+    for (let i = 0; i < list.length; i += MAX_PANES) out.push(list.slice(i, i + MAX_PANES));
+    if (!out.length || out[out.length - 1].length >= MAX_PANES) out.push([]);
+    return out.map((panes, index) => ({
+      index,
+      items: panes,
+      done: panes.length >= MAX_PANES,
+      from: panes.length ? Number(panes[0].t) || 0 : 0,
+      to: panes.length ? Number(panes[panes.length - 1].t) || 0 : 0,
+      minutes: panes.reduce((a, p) => a + (Number(p.m) || 0), 0),
+    }));
+  }
+
+  const api = { paneOf, paneTitle, frameOf, hourColour, windowsOf, window: windowSvg, progress, ringsWhole, capacity, slotOf, RING, MAX_PANES, TAU };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ROSETTE = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this));
