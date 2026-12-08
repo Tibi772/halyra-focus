@@ -221,10 +221,21 @@ async function saveRosette(btn) {
     g.globalAlpha = 0.45;
     g.font = '400 30px system-ui, sans-serif';
     g.fillText('Halyra Focus', SIZE / 2, SIZE + 80);
+    const name = `halyra-rosette-${new Date().toISOString().slice(0, 10)}.png`;
+    // A WebView ignores <a download> on a blob, so on the phone this goes
+    // through the bridge instead: it writes the picture into Pictures and
+    // opens the share sheet, which is what saving means on a phone anyway.
+    const nat = typeof window !== 'undefined' ? window.HalyraNative : null;
+    if (nat && typeof nat.saveImage === 'function') {
+      const b64 = c.toDataURL('image/png').split(',')[1] || '';
+      if (!nat.saveImage(name, b64)) throw new Error('save refused');
+      toast(t('rz.saved'), 'ok');
+      return;
+    }
     const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `halyra-rosette-${new Date().toISOString().slice(0, 10)}.png`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast(t('rz.saved'), 'ok');

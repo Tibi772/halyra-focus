@@ -125,3 +125,23 @@ test('the phone shim answers every window call the shared brain makes', () => {
   assert.deepEqual(missing, [], 'main.js calls window methods the phone shim does not have');
   assert.ok(called.size > 5, 'the scan found the calls');
 });
+
+test('everything the renderer asks the phone for, the phone can do', () => {
+  // The renderer is shared: the same file runs on a desktop and inside the
+  // Android WebView. A call to window.HalyraNative that Kotlin does not
+  // implement is a button that silently does nothing on a phone, which is
+  // exactly how "Save as image" shipped broken - a WebView ignores
+  // <a download> and nothing said so.
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const renderer = ['app.js', 'more.js']
+    .map((f) => fs.readFileSync(path.join(root, 'src', 'renderer', f), 'utf8')).join('\n');
+  const wanted = [...renderer.matchAll(/HalyraNative[^\n]*?\.(\w+)\s*\(/g)].map((m) => m[1])
+    .concat([...renderer.matchAll(/nat\.(\w+)\s*\(/g)].map((m) => m[1]));
+  const kotlin = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'halyra', 'focus', 'NativeBridge.kt'), 'utf8');
+  const has = new Set([...kotlin.matchAll(/@JavascriptInterface\s+fun\s+(\w+)/g)].map((m) => m[1]));
+  const missing = [...new Set(wanted)].filter((n) => !has.has(n));
+  assert.deepEqual(missing, [], 'the renderer calls bridge methods Android does not implement');
+  assert.ok(has.has('saveImage'), 'and the phone can save a picture');
+});
