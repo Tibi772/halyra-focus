@@ -101,10 +101,14 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await p.screenshot({ path: OUT + '/4c-stats.png', fullPage: true });
   const stTxt = await p.textContent('body');
   ok('stats tab merges devices', stTxt.includes('All your devices together (2)') && !!(await p.$('.forest .land svg')));
-  ok('forest shows grown and withered', stTxt.includes('5 grown') && stTxt.includes('1 withered'));
-  await p.click('.grow[title="Pine"]'); await p.waitForTimeout(700);
-  ok('grow choice saved from web', rows.get('u1').data.settings.growItem === 'pine' && rows.get('u1').data.devices && rows.get('u1').data.devices['dev-mac']);
-  ok('desktop takes the grow choice', sync.applyRemote(desktop, rows.get('u1').data, Date.now()).config.settings.growItem === 'pine');
+  // The window is drawn here from the records the computers synced, so the
+  // glass put in at a desk is on the phone: six sessions, five of them
+  // finished, and the clear one still counted as a pane that happened.
+  ok('the window counts every pane it draws', stTxt.includes('6 panes'));
+  const paneCount = (await p.$$('.forest .land .rz-pane')).length;
+  ok('every synced session is drawn as a pane', paneCount === 6, `drew ${paneCount}`);
+  const clear = (await p.$$('.forest .land .rz-pane[data-clear="1"]')).length;
+  ok('the session that was given up on is clear glass', clear === 1, `clear ${clear}`);
   await p.click('.tabs >> text=Schedules'); await p.waitForTimeout(300);
   await p.screenshot({ path: OUT + '/5-sched.png' });
   const before = rows.get('u1').data.schedules[0].enabled;

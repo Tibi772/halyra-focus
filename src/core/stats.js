@@ -125,7 +125,10 @@ function lastWeek(stats, ms) {
     if (m && (!best || m > best.minutes)) best = { weekday: day.getDay(), minutes: m };
   }
   const from = monday.getTime() - 7 * 86400000;
-  const grown = (stats.garden || []).filter((g) => g.ok && !g.gift && g.t >= from && g.t < monday.getTime() - 12 * 3600000).length;
+  // Every pane the week put in, the clear ones included: a session somebody
+  // gave up on still happened, and the window shows it, so the weekly note
+  // would be contradicting the picture if it left those out.
+  const grown = (stats.garden || []).filter((g) => !g.gift && g.t >= from && g.t < monday.getTime() - 12 * 3600000).length;
   return { key, minutes, sessions, grown, bestDay: best };
 }
 

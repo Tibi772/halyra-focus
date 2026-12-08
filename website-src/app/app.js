@@ -330,7 +330,7 @@
     const items = [...garden.values()].sort((a, b) => a.t - b.t);
     return {
       devices: Object.keys(devs).length, today: week[6].m, week, weekMin: week.reduce((a, b) => a + b.m, 0), streak,
-      totalH: Math.round(Object.values(days).reduce((a, b) => a + b, 0) / 360) / 10, items, grown: items.filter((g) => g.ok).length, withered: items.filter((g) => !g.ok).length,
+      totalH: Math.round(Object.values(days).reduce((a, b) => a + b, 0) / 360) / 10, items, grown: items.filter((g) => g.ok).length,
     };
   }
   function statsView() {
@@ -357,7 +357,7 @@
       RZ ? (() => {
         const pr = RZ.progress(st.items.length);
         return h('div', { class: 'card forest' },
-          h('h2', null, t('stForest'), h('small', { class: 'muted' }, ` · ${st.grown} ${t('stPanes')} · ${pr.rings} ${t('stRings')}`)),
+          h('h2', null, t('stForest'), h('small', { class: 'muted' }, ` · ${st.items.length} ${t('stPanes')} · ${pr.rings} ${t('stRings')}`)),
           h('div', { class: 'land rz', html: RZ.window(st.items, {}) }),
           h('p', { class: 'muted small' }, st.items.length ? t('stNextRing', { n: pr.toNextRing }) : t('stEmpty')));
       })() : null,

@@ -828,7 +828,7 @@ function openGrowPicker() {
   }, { wide: true });
 }
 
-/** A finished or withered item → a small celebration (once per item). */
+/** A pane just set, finished or clear → a small celebration (once per pane). */
 function maybeCelebrate() {
   const g = S.lastGrown;
   if (!g || ui.celebrated === g.id) return;
@@ -861,7 +861,7 @@ function gardenCard() {
     h('div', { class: 'garden-kpis' },
       h('div', null, h('b', null, String(gd.today)), h('span', null, t('grow.today'))),
       h('div', null, h('b', null, String(gd.week)), h('span', null, t('grow.week'))),
-      h('div', null, h('b', null, String(gd.grown)), h('span', null, t('rz.total'))),
+      h('div', null, h('b', null, String(pr.panes)), h('span', null, t('rz.total'))),
       h('div', null, h('b', null, String(pr.rings)), h('span', null, t(pr.rings === 1 ? 'rz.rings1' : 'rz.rings'))),
       h('div', { class: 'garden-next' }, h('span', null, pr.full ? t('rz.full') : t('rz.nextRing', { left: pr.toNextRing })))));
 }

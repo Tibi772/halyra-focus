@@ -74,7 +74,24 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Google's system-image download gives up part way often enough to turn a
+      # good build red ("Premature EOF" before the emulator ever starts), so a
+      # failure gets one more go before it counts. Only the download and boot
+      # are flaky; a test that genuinely fails will fail the same way twice.
       - name: Test on an Android 14 emulator
+        id: emu
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/emulator-test.sh out/HalyraFocus-Android-debug.apk "$RUNNER_TEMP/android-shots"
+      - name: Test on an Android 14 emulator (second attempt)
+        id: emu2
+        if: steps.emu.outcome == 'failure'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
