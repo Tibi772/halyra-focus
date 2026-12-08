@@ -1,0 +1,24 @@
+--------- beginning of main
+12-08 19:36:27.436  2739  2739 I HalyraFocus: service up; never blocked: [com.halyra.focus, com.google.android.dialer, com.android.emergency, com.android.systemui, com.samsung.android.dialer, com.android.incallui, com.google.android.apps.safetyhub, com.android.dialer, com.android.phone]
+12-08 19:36:31.205  2739  2739 I HalyraFocus: service up; never blocked: [com.halyra.focus, com.google.android.dialer, com.android.emergency, com.android.systemui, com.samsung.android.dialer, com.android.incallui, com.google.android.apps.safetyhub, com.android.dialer, com.android.phone]
+12-08 19:36:53.322  2739  2739 I HalyraFocus: service up; never blocked: [com.halyra.focus, com.google.android.dialer, com.android.emergency, com.android.systemui, com.samsung.android.dialer, com.android.incallui, com.google.android.apps.safetyhub, com.android.dialer, com.android.phone]
+12-08 19:36:53.426  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:36:58.130  2739  2739 D HalyraFocus: front app: com.android.settings (blocked: true)
+12-08 19:36:58.141  2739  2739 I HalyraFocus: blocking com.android.settings
+12-08 19:36:58.855  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:37:05.380  2739  2739 D HalyraFocus: front app: com.google.android.apps.nexuslauncher (blocked: false)
+12-08 19:37:07.078  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:37:08.049  2739  2739 D HalyraFocus: front app: com.google.android.apps.nexuslauncher (blocked: false)
+12-08 19:37:08.969  2739  2739 D HalyraFocus: front app: com.android.settings (blocked: true)
+12-08 19:37:08.970  2739  2739 I HalyraFocus: blocking com.android.settings
+12-08 19:37:09.443  2739  2739 I HalyraFocus: blocking com.android.settings
+12-08 19:37:09.901  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:37:31.362  2739  2739 I HalyraFocus: service up; never blocked: [com.halyra.focus, com.google.android.dialer, com.android.emergency, com.android.systemui, com.samsung.android.dialer, com.android.incallui, com.google.android.apps.safetyhub, com.android.dialer, com.android.phone]
+12-08 19:38:25.451  2739  2739 D HalyraFocus: front app: com.android.settings (blocked: true)
+12-08 19:38:25.454  2739  2739 I HalyraFocus: blocking com.android.settings
+12-08 19:38:25.932  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:38:33.202  2739  2739 I HalyraFocus: service up; never blocked: [com.halyra.focus, com.google.android.dialer, com.android.emergency, com.android.systemui, com.samsung.android.dialer, com.android.incallui, com.google.android.apps.safetyhub, com.android.dialer, com.android.phone]
+12-08 19:38:33.214  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
+12-08 19:38:43.121  2739  2739 D HalyraFocus: front app: com.android.settings (blocked: true)
+12-08 19:38:43.125  2739  2739 I HalyraFocus: blocking com.android.settings
+12-08 19:38:43.594  2739  2739 D HalyraFocus: front app: com.halyra.focus (blocked: false)
